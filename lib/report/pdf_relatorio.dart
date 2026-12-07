@@ -242,24 +242,37 @@ pw.Widget _assinaturas() {
 
 // ------------------------------------------------------------------ fichas
 
-pw.Widget _linha(String rotulo, String valor, {int maxLinhas = 3}) => pw.Container(
-      decoration: pw.BoxDecoration(border: _borda),
-      child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-        pw.Container(
-          width: 92,
-          color: _cinza,
-          padding: const pw.EdgeInsets.all(3),
-          alignment: pw.Alignment.centerLeft,
-          child: _t(rotulo, tam: 7.5, negrito: true),
-        ),
-        pw.Expanded(
-          child: pw.Padding(
-            padding: const pw.EdgeInsets.all(3),
-            child: _t(valor, tam: 8, maxLinhas: maxLinhas),
-          ),
-        ),
-      ]),
+pw.Widget _rotuloCel(String s) => pw.Container(
+      color: _cinza,
+      padding: const pw.EdgeInsets.all(3),
+      alignment: pw.Alignment.centerLeft,
+      child: _t(s, tam: 7.5, negrito: true),
     );
+
+pw.Widget _valorCel(String s, int maxLinhas) => pw.Padding(
+      padding: const pw.EdgeInsets.all(3),
+      child: _t(s, tam: 8, maxLinhas: maxLinhas),
+    );
+
+/// Uma linha da ficha: pares rótulo (cinza) + valor, lado a lado.
+/// Usa Table, que calcula a altura da linha pelo conteúdo.
+pw.Widget _linha(List<(String, String)> pares, {int maxLinhas = 1}) {
+  final larguras = <int, pw.TableColumnWidth>{};
+  for (var i = 0; i < pares.length; i++) {
+    larguras[i * 2] = const pw.FixedColumnWidth(92);
+    larguras[i * 2 + 1] = const pw.FlexColumnWidth(1);
+  }
+  return pw.Table(
+    border: pw.TableBorder.all(width: 0.6),
+    columnWidths: larguras,
+    defaultVerticalAlignment: pw.TableCellVerticalAlignment.full,
+    children: [
+      pw.TableRow(children: [
+        for (final (r, v) in pares) ...[_rotuloCel(r), _valorCel(v, maxLinhas)],
+      ]),
+    ],
+  );
+}
 
 pw.Widget _ficha(RelArea area, RelAmbiente amb, Item it, List<Foto> fotos) {
   final imgs = <pw.Widget>[];
@@ -270,30 +283,24 @@ pw.Widget _ficha(RelArea area, RelAmbiente amb, Item it, List<Foto> fotos) {
     } catch (_) {
       w = pw.Center(child: _t('Foto ${f.numero} não encontrada', tam: 8));
     }
-    imgs.add(pw.Expanded(child: pw.Padding(padding: const pw.EdgeInsets.all(3), child: w)));
+    imgs.add(pw.Expanded(child: pw.Padding(padding: const pw.EdgeInsets.all(4), child: w)));
   }
-  final arquivos = it.fotos.isEmpty ? '-' : fotos.map((f) => '${f.numero}').join(', ');
+  final arquivos = fotos.isEmpty ? '-' : fotos.map((f) => '${f.numero}').join(', ');
   final data = fotos.isNotEmpty ? fotos.first.criadoEm : area.data;
 
-  return pw.Container(
-    decoration: pw.BoxDecoration(border: _borda),
-    child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-      _linha('LOCAL', '${area.nome} - ${amb.nome}'.toUpperCase(), maxLinhas: 1),
-      pw.Row(children: [
-        pw.Expanded(child: _linha('ARQUIVO', arquivos, maxLinhas: 1)),
-        pw.Expanded(child: _linha('DATA', dataCurta(data), maxLinhas: 1)),
-      ]),
-      pw.Expanded(
+  return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+    _linha([('LOCAL', '${area.nome} - ${amb.nome}'.toUpperCase())]),
+    _linha([('ARQUIVO', arquivos), ('DATA', dataCurta(data))]),
+    pw.Expanded(
+      child: pw.Container(
+        decoration: pw.BoxDecoration(border: _borda),
         child: imgs.isEmpty
             ? pw.Center(child: _t('(sem foto)', tam: 8))
             : pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: imgs),
       ),
-      _linha('DESCRIÇÃO', it.descricao, maxLinhas: 4),
-      _linha('RECOMENDAÇÕES TÉCNICAS', it.recomendacao, maxLinhas: 4),
-      pw.Row(children: [
-        pw.Expanded(child: _linha('CRITICIDADE', it.criticidade.toUpperCase(), maxLinhas: 1)),
-        pw.Expanded(child: _linha('PRAZO', it.prazo, maxLinhas: 1)),
-      ]),
-    ]),
-  );
+    ),
+    _linha([('DESCRIÇÃO', it.descricao)], maxLinhas: 4),
+    _linha([('RECOMENDAÇÕES TÉCNICAS', it.recomendacao)], maxLinhas: 4),
+    _linha([('CRITICIDADE', it.criticidade.toUpperCase()), ('PRAZO', it.prazo)]),
+  ]);
 }
