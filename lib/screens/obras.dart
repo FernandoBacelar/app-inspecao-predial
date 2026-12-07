@@ -85,7 +85,7 @@ class _ObrasScreenState extends State<ObrasScreen> {
     final total = _resumos.values.fold(const Resumo(), (a, b) => a + b);
 
     return PaginaPainel(
-      tituloBarra: 'Inspeção Predial',
+      tituloBarra: 'Inspeção IA',
       onRefresh: _carregar,
       acoes: const [BotaoSincronia()],
       fab: FloatingActionButton.extended(

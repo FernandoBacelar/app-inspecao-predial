@@ -1,8 +1,10 @@
-name: Gerar APK e app Windows
+name: Gerar v2 (IA) - APK e app Windows
+
+# v2 experimental: NUNCA roda na main e nunca vira o release "latest" da v1.
 
 on:
   push:
-    branches: [main]
+    branches: [v2-ia, claude/project-thread-qk6ch7]
   workflow_dispatch:
 
 permissions:
@@ -26,7 +28,7 @@ jobs:
 
       - name: Gerar projeto Android
         run: |
-          flutter create --platforms=android --org br.eng.fernandobacelar --project-name inspecao_predial .
+          flutter create --platforms=android --org br.eng.fernandobacelar --project-name inspecao_predial_ia .
           python3 tool/patch_android.py
 
       - name: Dependências e verificação
@@ -46,7 +48,7 @@ jobs:
       - name: Compilar APK
         run: >
           flutter build apk --release
-          --build-name=1.0.${{ github.run_number }}
+          --build-name=2.0.${{ github.run_number }}
           --build-number=${{ github.run_number }}
           --dart-define=GOOGLE_CLIENT_ID=${{ vars.GOOGLE_CLIENT_ID }}
           --dart-define=GOOGLE_CLIENT_SECRET=${{ secrets.GOOGLE_CLIENT_SECRET }}
@@ -60,22 +62,25 @@ jobs:
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/apksigner" sign --ks chave.jks --ks-pass env:KEY_PASSWORD \
             --ks-key-alias inspecao --key-pass env:KEY_PASSWORD \
-            --out inspecao-predial.apk build/app/outputs/flutter-apk/app-release.apk
-          "$BT/apksigner" verify --print-certs inspecao-predial.apk | head -3
+            --out inspecao-predial-ia.apk build/app/outputs/flutter-apk/app-release.apk
+          "$BT/apksigner" verify --print-certs inspecao-predial-ia.apk | head -3
           rm chave.jks
 
       - name: Publicar Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Inspeção Predial 1.0.${{ github.run_number }}
+          tag_name: v2.0.${{ github.run_number }}
+          name: Inspeção IA 2.0.${{ github.run_number }} (experimental)
           body: |
             ${{ github.event.head_commit.message }}
 
-            Celular (Fold): https://github.com/${{ github.repository }}/releases/latest/download/inspecao-predial.apk
-            Notebook (Windows): https://github.com/${{ github.repository }}/releases/latest/download/inspecao-predial-windows.zip
-          files: inspecao-predial.apk
-          make_latest: true
+            Versão experimental com IA. Instala ao lado da v1, sem mexer nela.
+
+            Celular (Fold): https://github.com/${{ github.repository }}/releases/download/v2.0.${{ github.run_number }}/inspecao-predial-ia.apk
+            Notebook (Windows): https://github.com/${{ github.repository }}/releases/download/v2.0.${{ github.run_number }}/inspecao-predial-ia-windows.zip
+          files: inspecao-predial-ia.apk
+          prerelease: true
+          make_latest: false
 
   windows:
     needs: apk
@@ -90,13 +95,13 @@ jobs:
 
       - name: Gerar projeto Windows
         run: |
-          flutter create --platforms=windows --org br.eng.fernandobacelar --project-name inspecao_predial .
+          flutter create --platforms=windows --org br.eng.fernandobacelar --project-name inspecao_predial_ia .
           python tool/patch_windows.py
 
       - name: Compilar app Windows
         run: >
           flutter build windows --release
-          --build-name=1.0.${{ github.run_number }}
+          --build-name=2.0.${{ github.run_number }}
           --build-number=${{ github.run_number }}
           --dart-define=GOOGLE_CLIENT_ID=${{ vars.GOOGLE_CLIENT_ID }}
           --dart-define=GOOGLE_CLIENT_SECRET=${{ secrets.GOOGLE_CLIENT_SECRET }}
@@ -105,12 +110,14 @@ jobs:
         shell: pwsh
         run: |
           $pasta = "build/windows/x64/runner/Release"
-          New-Item -ItemType Directory -Force "pacote/Inspecao Predial" | Out-Null
-          Copy-Item -Recurse "$pasta/*" "pacote/Inspecao Predial/"
-          Compress-Archive -Path "pacote/Inspecao Predial" -DestinationPath inspecao-predial-windows.zip
+          New-Item -ItemType Directory -Force "pacote/Inspecao Predial IA" | Out-Null
+          Copy-Item -Recurse "$pasta/*" "pacote/Inspecao Predial IA/"
+          Compress-Archive -Path "pacote/Inspecao Predial IA" -DestinationPath inspecao-predial-ia-windows.zip
 
       - name: Publicar no mesmo Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          files: inspecao-predial-windows.zip
+          tag_name: v2.0.${{ github.run_number }}
+          files: inspecao-predial-ia-windows.zip
+          prerelease: true
+          make_latest: false

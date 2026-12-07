@@ -1,5 +1,5 @@
-name: inspecao_predial
-description: App de Inspeção Predial - Eng. Fernando Bacelar
+name: inspecao_predial_ia
+description: App de Inspeção Predial com IA (v2, experimental) - Eng. Fernando Bacelar
 publish_to: 'none'
 
 # O número da versão é definido automaticamente no GitHub Actions

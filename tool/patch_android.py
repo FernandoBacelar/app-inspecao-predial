@@ -6,7 +6,7 @@ import re
 m = pathlib.Path("android/app/src/main/AndroidManifest.xml")
 x = m.read_text(encoding="utf-8")
 
-x = re.sub(r'android:label="[^"]*"', 'android:label="Inspeção Predial"', x, count=1)
+x = re.sub(r'android:label="[^"]*"', 'android:label="Inspeção IA"', x, count=1)
 
 perms = (
     '    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n'
@@ -33,7 +33,7 @@ retorno = (
     '                <action android:name="android.intent.action.VIEW" />\n'
     '                <category android:name="android.intent.category.DEFAULT" />\n'
     '                <category android:name="android.intent.category.BROWSABLE" />\n'
-    '                <data android:scheme="br.eng.fernandobacelar.inspecaopredial" />\n'
+    '                <data android:scheme="br.eng.fernandobacelar.inspecaopredialia" />\n'
     '            </intent-filter>\n'
     '        </activity>\n'
 )

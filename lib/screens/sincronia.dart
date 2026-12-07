@@ -172,7 +172,7 @@ class _SincroniaScreenState extends State<SincroniaScreen> {
                   const _Dica(Icons.bolt_rounded, 'Automática',
                       'Sincroniza sozinho ~20 segundos depois de cada alteração, ao abrir o app e a cada 5 minutos.'),
                   const _Dica(Icons.folder_rounded, 'Onde fica',
-                      'No seu Google Drive, pasta Meu Drive › Inspeção Predial (dados e fotos). Serve também de backup.'),
+                      'No seu Google Drive, pasta Meu Drive › Inspeção Predial IA (dados e fotos). Serve também de backup.'),
                   const _Dica(Icons.devices_rounded, 'Celular e notebook',
                       'Conecte a mesma conta Google nos dois. Se o mesmo item for alterado nos dois, vale a alteração mais recente.'),
                   const _Dica(Icons.wifi_off_rounded, 'Sem internet',

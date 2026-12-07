@@ -13,7 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../db.dart';
 
 /// Acesso ao Google Drive, só aos arquivos criados pelo próprio app
-/// (pasta "Inspeção Predial" no Meu Drive, com dados.json e a subpasta fotos).
+/// (pasta "Inspeção Predial IA" no Meu Drive, com dados.json e a subpasta fotos).
 class GoogleDrive {
   GoogleDrive._();
   static final GoogleDrive i = GoogleDrive._();
@@ -26,11 +26,11 @@ class GoogleDrive {
   static const _escopos = 'openid email https://www.googleapis.com/auth/drive.file';
   static const _api = 'https://www.googleapis.com/drive/v3';
   static const _upload = 'https://www.googleapis.com/upload/drive/v3';
-  static const _pastaApp = 'Inspeção Predial';
+  static const _pastaApp = 'Inspeção Predial IA';
   static const _tipoPasta = 'application/vnd.google-apps.folder';
 
   /// No Android, o navegador volta para o app por este endereço.
-  static const _esquemaAndroid = 'br.eng.fernandobacelar.inspecaopredial';
+  static const _esquemaAndroid = 'br.eng.fernandobacelar.inspecaopredialia';
 
   String? _refresh;
   String? _acesso;
@@ -65,11 +65,11 @@ class GoogleDrive {
 
   static const _paginaOk = '<!doctype html><html><head><meta charset="utf-8">'
       '<meta name="viewport" content="width=device-width,initial-scale=1">'
-      '<title>Inspeção Predial</title></head>'
+      '<title>Inspeção IA</title></head>'
       '<body style="font-family:Segoe UI,Arial,sans-serif;background:#12355B;color:#fff;'
       'display:flex;align-items:center;justify-content:center;height:100vh;margin:0">'
       '<div style="text-align:center"><div style="font-size:56px">&#9989;</div>'
-      '<h2>Google Drive conectado</h2><p>Pode fechar esta aba e voltar para o app Inspeção Predial.</p>'
+      '<h2>Google Drive conectado</h2><p>Pode fechar esta aba e voltar para o app Inspeção IA.</p>'
       '</div></body></html>';
 
   /// Abre o login do Google no navegador e guarda a autorização.
@@ -156,8 +156,9 @@ class GoogleDrive {
     await _salvar();
   }
 
+  /// Na v2 o token NÃO é revogado no Google: o login do Google é o mesmo
+  /// da v1, e revogar aqui desconectaria também o app v1.
   Future<void> desconectar() async {
-    final token = _refresh;
     _refresh = null;
     _acesso = null;
     conta = null;
@@ -166,11 +167,6 @@ class GoogleDrive {
     try {
       await _arquivo.delete();
     } catch (_) {}
-    if (token != null) {
-      try {
-        await http.post(Uri.parse('https://oauth2.googleapis.com/revoke'), body: {'token': token});
-      } catch (_) {}
-    }
   }
 
   Future<void> _token(Map<String, String> corpo) async {

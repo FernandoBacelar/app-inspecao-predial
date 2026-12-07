@@ -3,9 +3,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import 'package:inspecao_predial/db.dart';
-import 'package:inspecao_predial/report/pdf_relatorio.dart';
-import 'package:inspecao_predial/report/texto_pdf.dart';
+import 'package:inspecao_predial_ia/db.dart';
+import 'package:inspecao_predial_ia/report/pdf_relatorio.dart';
+import 'package:inspecao_predial_ia/report/texto_pdf.dart';
 
 /// Gera uma "foto" sintética (parede com uma trinca) para testar o relatório.
 File _fotoFalsa(Directory dir, String nome, int w, int h, int tom) {

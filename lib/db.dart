@@ -227,7 +227,7 @@ class Db {
       sqfliteFfiInit();
       databaseFactory = databaseFactoryFfi;
       final docs = await getApplicationDocumentsDirectory();
-      _base = Directory(p.join(docs.path, 'Inspecao Predial'));
+      _base = Directory(p.join(docs.path, 'Inspecao Predial IA'));
       await _base.create(recursive: true);
     } else {
       _base = await getApplicationDocumentsDirectory();
