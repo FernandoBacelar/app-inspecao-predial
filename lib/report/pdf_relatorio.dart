@@ -341,7 +341,7 @@ pw.Widget _capa(pw.Context ctx, String obra, List<RelArea> areas) {
 
 /// Silhueta de prédios para a capa (desenho simples).
 pw.Widget _predios() {
-  final cor = PdfColor(1, 1, 1, 0.12);
+  final cor = PdfColor.fromInt(0xFF1B4672);
   pw.Widget torre(double l, double a) => pw.Container(
         width: l,
         height: a,
@@ -441,7 +441,7 @@ pw.Widget _tabela(RelArea area) {
       decoration: pw.BoxDecoration(color: _marinho),
       children: [
         for (final c in cab)
-          cel(_t(c, tam: 6.3, negrito: true, cor: PdfColors.white, alinhar: pw.TextAlign.center), centro: true),
+          cel(_t(c, tam: 5.6, negrito: true, cor: PdfColors.white, alinhar: pw.TextAlign.center), centro: true),
       ],
     ),
   ];
@@ -453,7 +453,7 @@ pw.Widget _tabela(RelArea area) {
     final fundo = pw.BoxDecoration(color: zebra ? PdfColors.white : _fundoClaro);
     if (amb.itens.isEmpty) {
       linhas.add(pw.TableRow(decoration: fundo, children: [
-        cel(_t(amb.nome.toUpperCase(), tam: 7, negrito: true, cor: _marinho)),
+        cel(_t(amb.nome.toUpperCase(), tam: 6.4, negrito: true, cor: _marinho)),
         cel(pw.SizedBox()),
         cel(pw.SizedBox()),
         cel(pw.SizedBox()),
@@ -468,7 +468,7 @@ pw.Widget _tabela(RelArea area) {
     var primeira = true;
     for (final it in amb.itens) {
       linhas.add(pw.TableRow(decoration: fundo, children: [
-        cel(primeira ? _t(amb.nome.toUpperCase(), tam: 7, negrito: true, cor: _marinho) : pw.SizedBox()),
+        cel(primeira ? _t(amb.nome.toUpperCase(), tam: 6.4, negrito: true, cor: _marinho) : pw.SizedBox()),
         cel(marca(it.piso), centro: true),
         cel(marca(it.parede), centro: true),
         cel(marca(it.teto), centro: true),
@@ -501,12 +501,12 @@ pw.Widget _tabela(RelArea area) {
     ),
     defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
     columnWidths: const {
-      0: pw.FlexColumnWidth(1.5),
-      1: pw.FlexColumnWidth(0.5),
-      2: pw.FlexColumnWidth(0.62),
-      3: pw.FlexColumnWidth(0.5),
-      4: pw.FlexColumnWidth(2.7),
-      5: pw.FlexColumnWidth(2.9),
+      0: pw.FlexColumnWidth(1.75),
+      1: pw.FlexColumnWidth(0.55),
+      2: pw.FlexColumnWidth(0.75),
+      3: pw.FlexColumnWidth(0.55),
+      4: pw.FlexColumnWidth(2.55),
+      5: pw.FlexColumnWidth(2.7),
       6: pw.FlexColumnWidth(0.75),
       7: pw.FlexColumnWidth(1.05),
       8: pw.FlexColumnWidth(0.8),
@@ -594,8 +594,8 @@ pw.Widget _ficha(RelArea area, RelAmbiente amb, Item it, List<Foto> fotos, _Cach
     ),
     child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
       // Foto(s) com etiquetas
-      pw.Container(
-        height: 168,
+      pw.Expanded(
+        child: pw.Container(
         decoration: pw.BoxDecoration(
           color: _fundoFoto,
           borderRadius: const pw.BorderRadius.only(topLeft: pw.Radius.circular(8), topRight: pw.Radius.circular(8)),
@@ -608,7 +608,7 @@ pw.Widget _ficha(RelArea area, RelAmbiente amb, Item it, List<Foto> fotos, _Cach
           if (it.criticidade.isNotEmpty)
             pw.Positioned(right: 6, top: 6, child: _pilula(it.criticidade, _corCrit(it.criticidade))),
         ]),
-      ),
+      )),
       // Faixa de local
       pw.Container(
         color: _marinho,
@@ -622,17 +622,18 @@ pw.Widget _ficha(RelArea area, RelAmbiente amb, Item it, List<Foto> fotos, _Cach
         ]),
       ),
       // Textos
-      pw.Expanded(
+      pw.SizedBox(
+        height: 92,
         child: pw.Padding(
           padding: const pw.EdgeInsets.fromLTRB(8, 6, 8, 4),
           child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
             rotulo('DESCRIÇÃO'),
             pw.SizedBox(height: 1.5),
-            _t(it.descricao.isEmpty ? '-' : it.descricao, tam: 7.6, maxLinhas: 4),
+            _t(it.descricao.isEmpty ? '-' : it.descricao, tam: 7.6, maxLinhas: 3),
             pw.SizedBox(height: 5),
             rotulo('RECOMENDAÇÃO TÉCNICA'),
             pw.SizedBox(height: 1.5),
-            _t(it.recomendacao.isEmpty ? '-' : it.recomendacao, tam: 7.6, maxLinhas: 4, cor: _marinho),
+            _t(it.recomendacao.isEmpty ? '-' : it.recomendacao, tam: 7.6, maxLinhas: 3, cor: _marinho),
           ]),
         ),
       ),
