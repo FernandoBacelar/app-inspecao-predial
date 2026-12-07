@@ -5,6 +5,8 @@ import '../report/gerar.dart';
 import '../tema.dart';
 import '../widgets/comum.dart';
 import 'ambientes.dart';
+import 'parecer.dart';
+import 'revisao_ia.dart';
 
 const sugestoesArea = [
   'Térreo', 'Subsolo 01', 'Subsolo 02', 'Coberta', 'Mezanino', 'Pavimento tipo',
@@ -91,6 +93,9 @@ class _AreasScreenState extends State<AreasScreen> {
   Future<void> _menu(Area a) async {
     final acao = await menuOpcoes(context, a.nome, [
       const OpcaoMenu('pdf', Icons.picture_as_pdf_outlined, 'Gerar relatório desta área'),
+      const OpcaoMenu('ia', Icons.auto_awesome_outlined, 'Revisar esta área com IA'),
+      OpcaoMenu('parecer', Icons.rate_review_outlined, 'Parecer da área (conclusão)',
+          detalhe: a.parecer.trim().isEmpty ? 'vazio' : 'preenchido'),
       OpcaoMenu('data', Icons.event_outlined, 'Data da vistoria', detalhe: dataCurta(a.data)),
       const OpcaoMenu('ren', Icons.edit_outlined, 'Renomear'),
       const OpcaoMenu('del', Icons.delete_outline, 'Excluir área', cor: Cores.vermelho),
@@ -105,6 +110,11 @@ class _AreasScreenState extends State<AreasScreen> {
         if (d != null) await Db.i.atualizarArea(a.id, data: d);
       case 'pdf':
         await gerarRelatorio(context, obraId: widget.obraId, areaIds: [a.id]);
+      case 'ia':
+        await Navigator.push(context,
+            MaterialPageRoute(builder: (_) => RevisaoIAScreen(obraId: widget.obraId, areaIds: [a.id])));
+      case 'parecer':
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => ParecerScreen(areaId: a.id)));
       case 'del':
         if (await confirmar(context, 'Excluir "${a.nome}"?',
             'Todos os ambientes, patologias e FOTOS desta área serão apagados do celular.')) {
@@ -130,6 +140,20 @@ class _AreasScreenState extends State<AreasScreen> {
       tituloBarra: 'Obra',
       onRefresh: _carregar,
       acoes: [
+        IconButton(
+          tooltip: 'Revisar a obra com IA',
+          icon: const Icon(Icons.auto_awesome_rounded),
+          onPressed: temAreas
+              ? () async {
+                  await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) =>
+                              RevisaoIAScreen(obraId: widget.obraId, areaIds: [for (final a in areas!) a.id])));
+                  _carregar();
+                }
+              : null,
+        ),
         IconButton(
           tooltip: 'Relatório da obra inteira',
           icon: const Icon(Icons.picture_as_pdf_outlined),

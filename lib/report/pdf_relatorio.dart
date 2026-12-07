@@ -22,7 +22,9 @@ class RelArea {
   final String nome;
   final DateTime data;
   final List<RelAmbiente> ambientes;
-  RelArea(this.nome, this.data, this.ambientes);
+  /// Parecer escrito (opcional); aparece abaixo do quadro resumo.
+  final String parecerTexto;
+  RelArea(this.nome, this.data, this.ambientes, {this.parecerTexto = ''});
 
   bool get comPontos => ambientes.any((a) => a.itens.isNotEmpty);
   Iterable<Item> get itens => ambientes.expand((a) => a.itens);
@@ -122,6 +124,10 @@ Future<Uint8List> montarPdf(String obra, List<RelArea> areas) async {
         _tabela(area),
         pw.SizedBox(height: 16),
         _parecer(area.comPontos),
+        if (area.parecerTexto.trim().isNotEmpty) ...[
+          pw.SizedBox(height: 12),
+          _conclusao(area.parecerTexto.trim()),
+        ],
         pw.SizedBox(height: 46),
         _assinaturas(),
       ],
@@ -514,6 +520,24 @@ pw.Widget _tabela(RelArea area) {
     children: linhas,
   );
 }
+
+pw.Widget _conclusao(String texto) => pw.Container(
+      padding: const pw.EdgeInsets.fromLTRB(12, 10, 12, 12),
+      decoration: pw.BoxDecoration(
+        color: _fundoClaro,
+        borderRadius: pw.BorderRadius.circular(8),
+        border: pw.Border(left: pw.BorderSide(color: _marinho, width: 3)),
+      ),
+      child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        _t('CONCLUSÃO', tam: 9, negrito: true, cor: _marinho, espaco: 0.5),
+        pw.SizedBox(height: 5),
+        for (final par in texto.split(RegExp(r'\n\s*\n')))
+          pw.Padding(
+            padding: const pw.EdgeInsets.only(bottom: 4),
+            child: _t(par.trim(), tam: 9, alinhar: pw.TextAlign.justify),
+          ),
+      ]),
+    );
 
 pw.Widget _parecer(bool comPontos) {
   pw.Widget opcao(String texto, bool marcada, PdfColor cor) => pw.Expanded(

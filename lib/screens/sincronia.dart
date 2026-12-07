@@ -164,6 +164,30 @@ class _SincroniaScreenState extends State<SincroniaScreen> {
                       icon: const Icon(Icons.logout_rounded),
                       label: const Text('Desconectar'),
                     ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                      onPressed: (_ocupado || e == EstadoSync.sincronizando)
+                          ? null
+                          : () async {
+                              if (!await confirmar(
+                                  context,
+                                  'Importar cópia da v1?',
+                                  'Copia as obras, patologias e fotos da v1 (pasta "Inspeção Predial" do seu Drive) '
+                                      'para esta v2, para testar a IA com obras reais. A v1 não é alterada. '
+                                      'Pode repetir depois: nada é duplicado.',
+                                  ok: 'Importar')) {
+                                return;
+                              }
+                              String? msg;
+                              await _acao(() async => msg = await s.importarV1());
+                              if (msg != null && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg!)));
+                              }
+                            },
+                      icon: const Icon(Icons.download_rounded),
+                      label: const Text('Importar cópia da v1'),
+                    ),
                   ],
                   const SizedBox(height: 24),
                   Text('COMO FUNCIONA',

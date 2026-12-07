@@ -30,13 +30,16 @@ class Area {
   final int obraId;
   final String nome;
   final DateTime data;
-  Area({required this.id, required this.obraId, required this.nome, required this.data});
+  /// Parecer/conclusão da área para o relatório (v2; pode ser escrito com a IA).
+  final String parecer;
+  Area({required this.id, required this.obraId, required this.nome, required this.data, this.parecer = ''});
 
   factory Area.fromMap(Map<String, Object?> m) => Area(
         id: m['id'] as int,
         obraId: m['obra_id'] as int,
         nome: m['nome'] as String,
         data: DateTime.fromMillisecondsSinceEpoch(m['data'] as int),
+        parecer: (m['parecer'] as String?) ?? '',
       );
 }
 
@@ -234,14 +237,16 @@ class Db {
     }
     _db = await openDatabase(
       p.join(_base.path, 'inspecao.db'),
-      version: 2,
+      version: 3,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, v) async {
         await _criarV1(db);
         await _migrarV2(db);
+        await _migrarV3(db);
       },
       onUpgrade: (db, antiga, nova) async {
         if (antiga < 2) await _migrarV2(db);
+        if (antiga < 3) await _migrarV3(db);
       },
     );
   }
@@ -303,6 +308,11 @@ class Db {
     }
   }
 
+  /// v3 (só na v2 com IA): parecer da área.
+  Future<void> _migrarV3(Database db) async {
+    await db.execute("ALTER TABLE areas ADD COLUMN parecer TEXT NOT NULL DEFAULT ''");
+  }
+
   int get _agora => DateTime.now().millisecondsSinceEpoch;
 
   /// Campos comuns de um registro novo.
@@ -357,12 +367,13 @@ class Db {
     return id;
   }
 
-  Future<void> atualizarArea(int id, {String? nome, DateTime? data}) async {
+  Future<void> atualizarArea(int id, {String? nome, DateTime? data, String? parecer}) async {
     await _db.update(
         'areas',
         {
           if (nome != null) 'nome': nome,
           if (data != null) 'data': data.millisecondsSinceEpoch,
+          if (parecer != null) 'parecer': parecer,
           'atualizado_em': _agora,
         },
         where: 'id=?',
@@ -606,7 +617,7 @@ class Db {
     return {
       'versao': 2,
       'obras': await q('SELECT uuid, nome, criado_em, atualizado_em, excluido FROM obras ORDER BY uuid'),
-      'areas': await q('''SELECT a.uuid, o.uuid AS pai, a.nome, a.data, a.criado_em, a.atualizado_em, a.excluido
+      'areas': await q('''SELECT a.uuid, o.uuid AS pai, a.nome, a.data, a.parecer, a.criado_em, a.atualizado_em, a.excluido
           FROM areas a JOIN obras o ON o.id = a.obra_id ORDER BY a.uuid'''),
       'ambientes': await q('''SELECT a.uuid, p.uuid AS pai, a.nome, a.sem_patologias, a.criado_em, a.atualizado_em, a.excluido
           FROM ambientes a JOIN areas p ON p.id = a.area_id ORDER BY a.uuid'''),
@@ -646,7 +657,8 @@ class Db {
             if (paiId == null) continue; // pai desconhecido: ignora
           }
           final dados = <String, Object?>{
-            for (final c in campos) c: r[c],
+            for (final c in campos)
+              if (r.containsKey(c)) c: r[c], // dados da v1 não têm 'parecer'
             'atualizado_em': r['atualizado_em'],
             'excluido': r['excluido'],
             if (colunaPai != null) colunaPai: paiId,
@@ -666,7 +678,7 @@ class Db {
       }
 
       await mesclar('obras', null, null, ['nome']);
-      await mesclar('areas', 'obras', 'obra_id', ['nome', 'data']);
+      await mesclar('areas', 'obras', 'obra_id', ['nome', 'data', 'parecer']);
       await mesclar('ambientes', 'areas', 'area_id', ['nome', 'sem_patologias']);
       await mesclar('itens', 'ambientes', 'ambiente_id',
           ['descricao', 'piso', 'parede', 'teto', 'recomendacao', 'criticidade', 'prazo']);

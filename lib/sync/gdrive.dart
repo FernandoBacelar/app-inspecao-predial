@@ -330,4 +330,38 @@ class GoogleDrive {
     if (r.statusCode == 404) return;
     _verificar(r, 'Excluir foto');
   }
+
+  // ------------------------------------------------------------------ cópia da v1
+
+  /// Pasta da v1 no Drive. A v2 só LÊ dela (o login do Google é o mesmo app
+  /// cadastrado, então a v2 enxerga os arquivos criados pela v1).
+  static const _pastaV1 = 'Inspeção Predial';
+
+  Future<String?> _pastaExistente(String nome, String pai) async {
+    final achadas = await _buscar("name='${_aspas(nome)}' and mimeType='$_tipoPasta' and '$pai' in parents");
+    return achadas.isEmpty ? null : achadas.first['id'] as String;
+  }
+
+  /// Lê os dados e a lista de fotos da v1: (conteúdo do dados.json, nome da foto -> id).
+  Future<(String, Map<String, String>)> lerCopiaV1() async {
+    final raiz = await _pastaExistente(_pastaV1, 'root');
+    if (raiz == null) {
+      throw Exception('Não achei a pasta "Inspeção Predial" da v1 no Meu Drive. Abra a v1, conecte a '
+          'mesma conta Google e sincronize antes de importar.');
+    }
+    final dados = await _buscar("name='dados.json' and '$raiz' in parents");
+    if (dados.isEmpty) throw Exception('A pasta da v1 ainda não tem dados. Sincronize a v1 primeiro.');
+    final bytes = await _conteudo(dados.first['id'] as String);
+    if (bytes == null) throw Exception('Não foi possível ler os dados da v1.');
+    final fotos = <String, String>{};
+    final pf = await _pastaExistente('fotos', raiz);
+    if (pf != null) {
+      for (final f in await _buscar("'$pf' in parents")) {
+        fotos.putIfAbsent(f['name'] as String, () => f['id'] as String);
+      }
+    }
+    return (utf8.decode(bytes), fotos);
+  }
+
+  Future<Uint8List?> baixarArquivo(String id) => _conteudo(id);
 }

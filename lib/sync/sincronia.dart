@@ -79,6 +79,44 @@ class Sincronia with WidgetsBindingObserver {
     _atualizarEstadoBase();
   }
 
+  /// Etapa 7: copia obras, patologias e fotos da v1 para a v2 (a v1 não é
+  /// alterada). Pode repetir: registros iguais não duplicam (mesmo uuid) e
+  /// vale a alteração mais recente.
+  Future<String> importarV1() async {
+    if (!_od.conectado) throw Exception('Conecte o Google Drive primeiro.');
+    if (_rodando) throw Exception('Aguarde a sincronia terminar e tente de novo.');
+    _rodando = true;
+    var registros = 0, copiadas = 0;
+    try {
+      progresso.value = 'Lendo dados da v1…';
+      final (json, fotos) = await _od.lerCopiaV1();
+      registros = await Db.i.importar(jsonDecode(json) as Map<String, dynamic>);
+      await Db.i.corrigirNumeracao();
+      for (final f in await Db.i.fotosParaSync()) {
+        if (f.excluido) continue;
+        final arq = File(f.caminho);
+        if (await arq.exists()) continue;
+        final id = fotos['${f.uuid}.jpg'];
+        if (id == null) continue;
+        progresso.value = 'Copiando fotos da v1… ${copiadas + 1}';
+        final bytes = await _od.baixarArquivo(id);
+        if (bytes != null) {
+          await arq.parent.create(recursive: true);
+          await arq.writeAsBytes(bytes);
+          copiadas++;
+        }
+      }
+    } finally {
+      progresso.value = null;
+      _rodando = false;
+    }
+    Db.i.mudancasRemotas.value++;
+    await sincronizar(); // envia a cópia para a pasta da v2 no Drive
+    return registros == 0 && copiadas == 0
+        ? 'Nada novo na v1: a v2 já tem tudo.'
+        : 'Importado da v1: $registros registro(s) e $copiadas foto(s).';
+  }
+
   Future<void> sincronizar() async {
     if (!GoogleDrive.configurado || !_od.conectado) {
       _atualizarEstadoBase();

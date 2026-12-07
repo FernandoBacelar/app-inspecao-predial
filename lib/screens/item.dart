@@ -6,8 +6,10 @@ import 'package:image_picker/image_picker.dart';
 
 import '../db.dart';
 import '../ia/analise.dart';
+import '../ia/biblioteca.dart';
 import '../ia/fila.dart';
 import '../ia/gemini.dart';
+import '../ia/textos.dart';
 import '../tema.dart';
 import '../widgets/comum.dart';
 import '../widgets/ditado.dart';
@@ -31,6 +33,8 @@ class _ItemScreenState extends State<ItemScreen> {
   final _rec = TextEditingController();
   Timer? _timer;
   bool _excluido = false;
+  /// A IA ajudou neste item: a versão final vai para a biblioteca que aprende.
+  bool _usouIA = false;
   final _picker = ImagePicker();
 
   /// No notebook (Windows) não há câmera: as fotos vêm de arquivos.
@@ -96,6 +100,7 @@ class _ItemScreenState extends State<ItemScreen> {
       await Db.i.excluirItem(it.id); // nada foi preenchido: não deixa item fantasma
     } else {
       await Db.i.salvarItem(it);
+      if (_usouIA) await BibliotecaIA.i.adicionar(it);
     }
   }
 
@@ -173,6 +178,7 @@ class _ItemScreenState extends State<ItemScreen> {
 
   void _usar(String campo, SugestaoIA s) {
     final it = _it!;
+    _usouIA = true;
     setState(() {
       switch (campo) {
         case 'descricao':
@@ -200,6 +206,100 @@ class _ItemScreenState extends State<ItemScreen> {
     }
     FilaIA.i.descartar(_it!.id);
   }
+
+  /// Etapa 4: passa o ditado a limpo (mostra antes e depois).
+  Future<void> _passarALimpo(TextEditingController c, String campo) async {
+    final texto = c.text.trim();
+    if (texto.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dite ou digite o texto primeiro.')));
+      return;
+    }
+    await Gemini.i.carregar();
+    if (!mounted) return;
+    if (!Gemini.i.configurado) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const IAConfigScreen()));
+      if (!Gemini.i.configurado || !mounted) return;
+    }
+    await Ditado.i.parar();
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(children: [
+          CircularProgressIndicator(color: Cores.roxo),
+          SizedBox(width: 20),
+          Expanded(child: Text('Passando a limpo…')),
+        ]),
+      ),
+    );
+    String? novo;
+    String? erro;
+    try {
+      novo = await passarALimpo(texto, campo: campo, local: _amb?.nome ?? '');
+    } catch (e) {
+      erro = '$e';
+    }
+    if (!mounted) return;
+    Navigator.pop(context);
+    if (erro != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(erro)));
+      return;
+    }
+    final usar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        Widget bloco(String titulo, String t, Color cor) => Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: cor.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(12)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(titulo, style: TextStyle(color: cor, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                const SizedBox(height: 4),
+                SelectableText(t),
+              ]),
+            );
+        return AlertDialog(
+          icon: const Icon(Icons.auto_awesome_rounded, color: Cores.roxo),
+          title: const Text('Passado a limpo'),
+          content: SizedBox(
+            width: 560,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                bloco('ANTES (DITADO)', texto, cs.onSurfaceVariant),
+                const SizedBox(height: 10),
+                bloco('DEPOIS (IA)', novo!, Cores.roxo),
+              ]),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Manter o meu')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Cores.roxo),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Usar o novo'),
+            ),
+          ],
+        );
+      },
+    );
+    if (usar == true && mounted) {
+      _usouIA = true;
+      setState(() => c.text = novo!);
+      _mudou();
+    }
+  }
+
+  Widget _botaoLimpo(TextEditingController c, String campo, String rotulo) => Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          style: TextButton.styleFrom(foregroundColor: Cores.roxo),
+          onPressed: () => _passarALimpo(c, campo),
+          icon: const Icon(Icons.auto_fix_high_rounded, size: 20),
+          label: Text(rotulo),
+        ),
+      );
 
   static String _onde(bool piso, bool parede, bool teto) =>
       [if (piso) 'Piso', if (parede) 'Parede', if (teto) 'Teto'].join(', ').ifEmpty('(nenhum)');
@@ -433,6 +533,8 @@ class _ItemScreenState extends State<ItemScreen> {
           const SizedBox(height: 10),
           BotaoDitado(controller: _desc, onChanged: _mudou, grande: true),
         ],
+        const SizedBox(height: 4),
+        _botaoLimpo(_desc, 'descricao', 'Passar a limpo com IA'),
       ]),
       const SizedBox(height: 12),
       _secao(Icons.view_in_ar_outlined, 'Onde', [
@@ -502,6 +604,7 @@ class _ItemScreenState extends State<ItemScreen> {
             BotaoDitado(controller: _rec, onChanged: _mudou),
           ],
         ]),
+        _botaoLimpo(_rec, 'recomendacao', 'Passar a limpo com IA'),
       ], extra: _opcional()),
       const SizedBox(height: 12),
       _secao(Icons.speed_rounded, 'Criticidade', [

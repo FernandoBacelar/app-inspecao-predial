@@ -56,7 +56,9 @@ void main() {
         RelAmbiente('Casa de bombas', false, [
           item('Quadro elétrico sem identificação dos circuitos.', '', '', '', [foto(900, 1200, 160)], parede: true),
         ]),
-      ]),
+      ], parecerTexto: 'Foram vistoriados 3 ambientes do Subsolo 02, com 4 patologias registradas, sendo 1 '
+          'de criticidade Crítica (trincas no piso da rampa de acesso), que deve ser tratada com prioridade.\n\n'
+          'As demais ocorrências são de manutenção corretiva e não comprometem o uso imediato do pavimento.'),
     ];
 
     final bytes = await montarPdf('Villaggio Del Mare', areas);

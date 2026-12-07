@@ -7,13 +7,18 @@ import 'package:path/path.dart' as p;
 import 'package:printing/printing.dart';
 
 import '../db.dart';
+import '../ia/gemini.dart';
+import '../screens/revisao_ia.dart';
 import 'pdf_relatorio.dart';
 
 Future<Uint8List> _emSegundoPlano(String obra, List<RelArea> areas) =>
     Isolate.run(() => montarPdf(obra, areas));
 
 /// Junta os dados, avisa sobre itens incompletos e abre o PDF para ver/compartilhar.
-Future<void> gerarRelatorio(BuildContext context, {required int obraId, required List<int> areaIds}) async {
+Future<void> gerarRelatorio(BuildContext context,
+    {required int obraId, required List<int> areaIds, bool oferecerIA = true}) async {
+  await Gemini.i.carregar();
+  final comIA = oferecerIA && Gemini.i.configurado;
   final obra = await Db.i.obra(obraId);
   final dados = <RelArea>[];
   final pendencias = <String>[];
@@ -35,12 +40,12 @@ Future<void> gerarRelatorio(BuildContext context, {required int obraId, required
       }
       ambs.add(RelAmbiente(a.nome, a.semPatologias, itens));
     }
-    dados.add(RelArea(area.nome, area.data, ambs));
+    dados.add(RelArea(area.nome, area.data, ambs, parecerTexto: area.parecer));
   }
 
   if (!context.mounted) return;
   if (pendencias.isNotEmpty) {
-    final seguir = await showDialog<bool>(
+    final seguir = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 36),
@@ -53,12 +58,24 @@ Future<void> gerarRelatorio(BuildContext context, {required int obraId, required
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Voltar e completar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Gerar assim mesmo')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'voltar'), child: const Text('Voltar e completar')),
+          if (comIA)
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.pop(ctx, 'ia'),
+              icon: const Icon(Icons.auto_awesome_rounded),
+              label: const Text('Completar com IA'),
+            ),
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'gerar'), child: const Text('Gerar assim mesmo')),
         ],
       ),
     );
-    if (seguir != true || !context.mounted) return;
+    if (!context.mounted) return;
+    if (seguir == 'ia') {
+      await Navigator.push(
+          context, MaterialPageRoute(builder: (_) => RevisaoIAScreen(obraId: obraId, areaIds: areaIds)));
+      return;
+    }
+    if (seguir != 'gerar') return;
   }
 
   showDialog(

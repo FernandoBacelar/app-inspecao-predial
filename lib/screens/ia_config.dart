@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../ia/gemini.dart';
 import '../tema.dart';
 import '../widgets/comum.dart';
+import 'biblioteca_ia.dart';
 
 /// Botão da barra superior que abre a configuração da IA.
 class BotaoIA extends StatelessWidget {
@@ -174,6 +175,13 @@ class _IAConfigScreenState extends State<IAConfigScreen> {
                   label: const Text('Apagar chave deste aparelho'),
                 ),
               ],
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BibliotecaIAScreen())),
+                icon: const Icon(Icons.auto_stories_rounded),
+                label: const Text('Biblioteca da IA (o que ela aprendeu)'),
+              ),
               const SizedBox(height: 24),
               Text('COMO OBTER A CHAVE',
                   style: Theme.of(context).textTheme.labelLarge?.copyWith(letterSpacing: 1.2)),

@@ -88,6 +88,12 @@ class FilaIA with WidgetsBindingObserver {
     await processar();
   }
 
+  /// Coloca na fila sem esperar (para pedidos em lote; chame processar() depois).
+  Future<void> enfileirar(int itemId) async {
+    _pedidos[itemId] = PedidoIA(SituacaoIA.naFila);
+    await _salvar();
+  }
+
   /// Tira o item da fila / descarta a sugestão.
   Future<void> descartar(int itemId) async {
     if (_pedidos.remove(itemId) != null) await _salvar();

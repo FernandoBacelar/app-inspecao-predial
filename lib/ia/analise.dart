@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../db.dart';
+import 'biblioteca.dart';
 import 'gemini.dart';
 
 /// O que a IA sugere para uma patologia. Nada disso entra no item sozinho:
@@ -109,7 +110,16 @@ Future<SugestaoIA> analisarItem(int itemId) async {
     throw const ErroIA('Tire uma foto ou dite a descrição antes de pedir a sugestão.');
   }
 
-  final exemplos = await Db.i.exemplosEstilo(excetoItem: itemId);
+  // Exemplos de estilo: primeiro os aprovados na biblioteca (os mais parecidos
+  // com o ditado), depois as patologias completas mais recentes.
+  final exemplos = <Map<String, Object?>>[
+    for (final e in await BibliotecaIA.i.exemplos('$ditado ${amb.nome}', n: 4))
+      {'descricao': e.descricao, 'recomendacao': e.recomendacao, 'criticidade': e.criticidade, 'prazo': e.prazo},
+  ];
+  for (final e in await Db.i.exemplosEstilo(excetoItem: itemId, limite: 4)) {
+    if (exemplos.length >= 7) break;
+    if (!exemplos.any((x) => x['descricao'] == e['descricao'])) exemplos.add(e);
+  }
   final texto = StringBuffer(_instrucoes)
     ..writeln()
     ..writeln('Local: área "${area.nome}", ambiente "${amb.nome}".')
