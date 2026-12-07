@@ -149,7 +149,7 @@ class _AreasScreenState extends State<AreasScreen> {
                       context,
                       MaterialPageRoute(
                           builder: (_) =>
-                              RevisaoIAScreen(obraId: widget.obraId, areaIds: [for (final a in areas!) a.id])));
+                              RevisaoIAScreen(obraId: widget.obraId, areaIds: [for (final a in areas) a.id])));
                   _carregar();
                 }
               : null,

@@ -525,7 +525,6 @@ pw.Widget _conclusao(String texto) => pw.Container(
       padding: const pw.EdgeInsets.fromLTRB(12, 10, 12, 12),
       decoration: pw.BoxDecoration(
         color: _fundoClaro,
-        borderRadius: pw.BorderRadius.circular(8),
         border: pw.Border(left: pw.BorderSide(color: _marinho, width: 3)),
       ),
       child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
