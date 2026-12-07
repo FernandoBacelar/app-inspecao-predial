@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../db.dart';
 import '../report/gerar.dart';
+import '../tema.dart';
 import '../widgets/comum.dart';
 import 'ambiente.dart';
 
@@ -21,6 +22,7 @@ class AmbientesScreen extends StatefulWidget {
 
 class _AmbientesScreenState extends State<AmbientesScreen> {
   Area? _area;
+  Obra? _obra;
   List<Ambiente>? _ambs;
 
   @override
@@ -31,17 +33,21 @@ class _AmbientesScreenState extends State<AmbientesScreen> {
 
   Future<void> _carregar() async {
     final a = await Db.i.area(widget.areaId);
+    final o = await Db.i.obra(a.obraId);
     final l = await Db.i.ambientes(widget.areaId);
-    if (mounted) setState(() {
-      _area = a;
-      _ambs = l;
-    });
+    if (mounted) {
+      setState(() {
+        _area = a;
+        _obra = o;
+        _ambs = l;
+      });
+    }
   }
 
   Future<void> _novo() async {
     final usados = await Db.i.nomesUsados('ambientes');
     final sug = {...usados, ...sugestoesAmbiente}.take(30).toList();
-    final nome = await pedirNome(context, titulo: 'Novo ambiente', sugestoes: sug);
+    final nome = await pedirNome(context, titulo: 'Novo ambiente', sugestoes: sug, icone: Icons.meeting_room_outlined);
     if (nome == null) return;
     final id = await Db.i.criarAmbiente(widget.areaId, nome);
     await _abrir(id);
@@ -53,23 +59,14 @@ class _AmbientesScreenState extends State<AmbientesScreen> {
   }
 
   Future<void> _menu(Ambiente a) async {
-    final acao = await showModalBottomSheet<String>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(title: Text(a.nome, style: const TextStyle(fontWeight: FontWeight.bold))),
-          if (a.qtdItens == 0)
-            SwitchListTile(
-              secondary: const Icon(Icons.check_circle, color: Colors.green),
-              title: const Text('Inspecionado sem patologias aparentes'),
-              value: a.semPatologias,
-              onChanged: (_) => Navigator.pop(ctx, 'sem'),
-            ),
-          ListTile(leading: const Icon(Icons.edit), title: const Text('Renomear'), onTap: () => Navigator.pop(ctx, 'ren')),
-          ListTile(leading: const Icon(Icons.delete, color: Colors.red), title: const Text('Excluir ambiente'), onTap: () => Navigator.pop(ctx, 'del')),
-        ]),
-      ),
-    );
+    final acao = await menuOpcoes(context, a.nome, [
+      if (a.qtdItens == 0)
+        OpcaoMenu('sem', a.semPatologias ? Icons.undo_rounded : Icons.verified_rounded,
+            a.semPatologias ? 'Desmarcar "sem patologias"' : 'Inspecionado sem patologias aparentes',
+            cor: Cores.verde),
+      const OpcaoMenu('ren', Icons.edit_outlined, 'Renomear'),
+      const OpcaoMenu('del', Icons.delete_outline, 'Excluir ambiente', cor: Cores.vermelho),
+    ]);
     switch (acao) {
       case 'sem':
         await Db.i.atualizarAmbiente(a.id, semPatologias: !a.semPatologias);
@@ -86,55 +83,81 @@ class _AmbientesScreenState extends State<AmbientesScreen> {
   }
 
   String _subtitulo(Ambiente a) => switch (a.status) {
-        StatusAmbiente.naoInspecionado => 'Ainda não inspecionado',
-        StatusAmbiente.semPatologia => 'Sem patologias aparentes',
-        StatusAmbiente.comPatologia => '${a.qtdItens} patologia(s)',
-        StatusAmbiente.incompleto => '${a.qtdItens} patologia(s) · ${a.qtdIncompletos} incompleta(s)',
+        StatusAmbiente.naoInspecionado => 'Toque para inspecionar',
+        StatusAmbiente.semPatologia => 'Inspecionado sem patologias aparentes',
+        StatusAmbiente.comPatologia => '${a.qtdItens} patologia(s) registrada(s)',
+        StatusAmbiente.incompleto => '${a.qtdItens} patologia(s) registrada(s)',
       };
 
   @override
   Widget build(BuildContext context) {
     final ambs = _ambs;
     final area = _area;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(area?.nome ?? ''),
-        actions: [
-          IconButton(
-            tooltip: 'Relatório desta área',
-            icon: const Icon(Icons.picture_as_pdf),
-            onPressed: area == null
-                ? null
-                : () => gerarRelatorio(context, obraId: area.obraId, areaIds: [area.id]),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
+    final total = ambs?.length ?? 0;
+    final feitos = ambs?.where((a) => a.status != StatusAmbiente.naoInspecionado).length ?? 0;
+    final itens = ambs?.fold<int>(0, (s, a) => s + a.qtdItens) ?? 0;
+    final pend = ambs?.fold<int>(0, (s, a) => s + a.qtdIncompletos) ?? 0;
+
+    return PaginaPainel(
+      tituloBarra: 'Área vistoriada',
+      onRefresh: _carregar,
+      acoes: [
+        IconButton(
+          tooltip: 'Relatório desta área',
+          icon: const Icon(Icons.picture_as_pdf_outlined),
+          onPressed: area == null ? null : () => gerarRelatorio(context, obraId: area.obraId, areaIds: [area.id]),
+        ),
+      ],
+      fab: FloatingActionButton.extended(
         onPressed: _novo,
-        icon: const Icon(Icons.add),
+        icon: const Icon(Icons.add_rounded),
         label: const Text('Novo ambiente'),
       ),
-      body: ambs == null
-          ? const Center(child: CircularProgressIndicator())
-          : ambs.isEmpty
-              ? const Vazio(Icons.meeting_room, 'Nenhum ambiente.\nEx.: Sala de estar/jantar, Cozinha, Casa de bombas.')
-              : ListView.separated(
-                  padding: const EdgeInsets.only(bottom: 96),
-                  itemCount: ambs.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (_, i) {
-                    final a = ambs[i];
-                    return ListTile(
-                      minVerticalPadding: 14,
-                      leading: StatusIcone(a.status),
-                      title: Text(a.nome, style: const TextStyle(fontSize: 18)),
-                      subtitle: Text(_subtitulo(a)),
-                      trailing: IconButton(icon: const Icon(Icons.more_vert), onPressed: () => _menu(a)),
-                      onTap: () => _abrir(a.id),
-                      onLongPress: () => _menu(a),
-                    );
-                  },
-                ),
+      painel: Painel(
+        sobretitulo: _obra?.nome,
+        titulo: area?.nome ?? '',
+        subtitulo: area == null ? null : 'Vistoria em ${dataCurta(area.data)}',
+        progresso: total == 0 ? null : feitos / total,
+        rotuloProgresso: '$feitos/$total inspecionados',
+        indicadores: [
+          Indicador(Icons.meeting_room_outlined, '$total', 'Ambientes'),
+          Indicador(Icons.report_outlined, '$itens', 'Patologias'),
+          Indicador(Icons.pending_actions_outlined, '$pend', 'Pendentes', destaque: pend > 0 ? Cores.ambar : null),
+        ],
+      ),
+      slivers: [
+        if (ambs == null)
+          const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
+        else if (ambs.isEmpty)
+          const SliverToBoxAdapter(
+            child: Vazio(Icons.meeting_room_outlined, 'Nenhum ambiente',
+                'Cadastre os ambientes desta área.\nEx.: Sala de estar/jantar, Cozinha, Casa de bombas.'),
+          )
+        else ...[
+          const SliverToBoxAdapter(child: TituloSecao('Ambientes')),
+          ListaCartoes(
+            quantidade: ambs.length,
+            alturaGrade: 130,
+            item: (i) {
+              final a = ambs[i];
+              final (icone, cor, rotulo) = infoStatus(a.status);
+              return CartaoEntrada(
+                icone: icone,
+                cor: cor,
+                titulo: a.nome,
+                subtitulo: _subtitulo(a),
+                etiquetas: [
+                  Etiqueta(rotulo, cor),
+                  if (a.qtdIncompletos > 0)
+                    Etiqueta('${a.qtdIncompletos} a completar', Cores.ambar, icone: Icons.edit_note_rounded),
+                ],
+                onTap: () => _abrir(a.id),
+                onMenu: () => _menu(a),
+              );
+            },
+          ),
+        ],
+      ],
     );
   }
 }

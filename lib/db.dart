@@ -146,6 +146,42 @@ class Item {
       );
 }
 
+/// Números de uma obra ou área, para os painéis.
+class Resumo {
+  final int areas, ambientes, inspecionados, itens, incompletos, criticas, fotos;
+  const Resumo({
+    this.areas = 0,
+    this.ambientes = 0,
+    this.inspecionados = 0,
+    this.itens = 0,
+    this.incompletos = 0,
+    this.criticas = 0,
+    this.fotos = 0,
+  });
+
+  double get progresso => ambientes == 0 ? 0 : inspecionados / ambientes;
+
+  factory Resumo.fromMap(Map<String, Object?> m) => Resumo(
+        areas: (m['areas'] as int?) ?? 0,
+        ambientes: (m['ambientes'] as int?) ?? 0,
+        inspecionados: (m['inspecionados'] as int?) ?? 0,
+        itens: (m['itens'] as int?) ?? 0,
+        incompletos: (m['incompletos'] as int?) ?? 0,
+        criticas: (m['criticas'] as int?) ?? 0,
+        fotos: (m['fotos'] as int?) ?? 0,
+      );
+
+  Resumo operator +(Resumo o) => Resumo(
+        areas: areas + o.areas,
+        ambientes: ambientes + o.ambientes,
+        inspecionados: inspecionados + o.inspecionados,
+        itens: itens + o.itens,
+        incompletos: incompletos + o.incompletos,
+        criticas: criticas + o.criticas,
+        fotos: fotos + o.fotos,
+      );
+}
+
 // ---------------------------------------------------------------------------
 // Banco local (SQLite) + pasta de fotos
 // ---------------------------------------------------------------------------
@@ -388,6 +424,42 @@ class Db {
   Future<void> excluirFoto(Foto f) async {
     await _db.delete('fotos', where: 'id=?', whereArgs: [f.id]);
     await _apagarArquivo(f.caminho);
+  }
+
+  // ---- Resumos (para os painéis) ----
+
+  static const _incompleto =
+      "(TRIM(i.recomendacao) = '' OR i.criticidade = '' OR TRIM(i.prazo) = '')";
+
+  /// Resumo de cada obra, pela chave obra_id.
+  Future<Map<int, Resumo>> resumoObras() async {
+    final rows = await _db.rawQuery('''
+      SELECT o.id AS chave,
+        (SELECT COUNT(*) FROM areas ar WHERE ar.obra_id = o.id) AS areas,
+        (SELECT COUNT(*) FROM ambientes am JOIN areas ar ON ar.id = am.area_id WHERE ar.obra_id = o.id) AS ambientes,
+        (SELECT COUNT(*) FROM ambientes am JOIN areas ar ON ar.id = am.area_id WHERE ar.obra_id = o.id
+           AND (am.sem_patologias = 1 OR EXISTS(SELECT 1 FROM itens i WHERE i.ambiente_id = am.id))) AS inspecionados,
+        (SELECT COUNT(*) FROM itens i JOIN ambientes am ON am.id = i.ambiente_id JOIN areas ar ON ar.id = am.area_id WHERE ar.obra_id = o.id) AS itens,
+        (SELECT COUNT(*) FROM itens i JOIN ambientes am ON am.id = i.ambiente_id JOIN areas ar ON ar.id = am.area_id WHERE ar.obra_id = o.id AND $_incompleto) AS incompletos,
+        (SELECT COUNT(*) FROM itens i JOIN ambientes am ON am.id = i.ambiente_id JOIN areas ar ON ar.id = am.area_id WHERE ar.obra_id = o.id AND i.criticidade = 'Crítica') AS criticas,
+        (SELECT COUNT(*) FROM fotos f WHERE f.obra_id = o.id) AS fotos
+      FROM obras o''');
+    return {for (final r in rows) r['chave'] as int: Resumo.fromMap(r)};
+  }
+
+  /// Resumo de cada área de uma obra, pela chave area_id.
+  Future<Map<int, Resumo>> resumoAreas(int obraId) async {
+    final rows = await _db.rawQuery('''
+      SELECT ar.id AS chave, 1 AS areas,
+        (SELECT COUNT(*) FROM ambientes am WHERE am.area_id = ar.id) AS ambientes,
+        (SELECT COUNT(*) FROM ambientes am WHERE am.area_id = ar.id
+           AND (am.sem_patologias = 1 OR EXISTS(SELECT 1 FROM itens i WHERE i.ambiente_id = am.id))) AS inspecionados,
+        (SELECT COUNT(*) FROM itens i JOIN ambientes am ON am.id = i.ambiente_id WHERE am.area_id = ar.id) AS itens,
+        (SELECT COUNT(*) FROM itens i JOIN ambientes am ON am.id = i.ambiente_id WHERE am.area_id = ar.id AND $_incompleto) AS incompletos,
+        (SELECT COUNT(*) FROM itens i JOIN ambientes am ON am.id = i.ambiente_id WHERE am.area_id = ar.id AND i.criticidade = 'Crítica') AS criticas,
+        (SELECT COUNT(*) FROM fotos f JOIN itens i ON i.id = f.item_id JOIN ambientes am ON am.id = i.ambiente_id WHERE am.area_id = ar.id) AS fotos
+      FROM areas ar WHERE ar.obra_id = ?''', [obraId]);
+    return {for (final r in rows) r['chave'] as int: Resumo.fromMap(r)};
   }
 
   // ---- utilitários ----

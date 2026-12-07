@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../db.dart';
+import '../tema.dart';
 import '../widgets/comum.dart';
 import 'item.dart';
 
@@ -17,6 +18,7 @@ class AmbienteScreen extends StatefulWidget {
 
 class _AmbienteScreenState extends State<AmbienteScreen> {
   Ambiente? _amb;
+  Area? _area;
   List<Item>? _itens;
 
   @override
@@ -27,18 +29,21 @@ class _AmbienteScreenState extends State<AmbienteScreen> {
 
   Future<void> _carregar() async {
     final a = await Db.i.ambiente(widget.ambienteId);
+    final ar = await Db.i.area(a.areaId);
     final l = await Db.i.itens(widget.ambienteId);
-    if (mounted) setState(() {
-      _amb = a;
-      _itens = l;
-    });
+    if (mounted) {
+      setState(() {
+        _amb = a;
+        _area = ar;
+        _itens = l;
+      });
+    }
   }
 
   Future<void> _nova() async {
     final id = await Db.i.criarItem(widget.ambienteId);
     if (!mounted) return;
-    await Navigator.push(context,
-        MaterialPageRoute(builder: (_) => ItemScreen(itemId: id, novo: true)));
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => ItemScreen(itemId: id, novo: true)));
     _carregar();
   }
 
@@ -56,128 +61,218 @@ class _AmbienteScreenState extends State<AmbienteScreen> {
   Widget build(BuildContext context) {
     final itens = _itens;
     final amb = _amb;
-    final largura = telaLarga(context);
-    return Scaffold(
-      appBar: AppBar(title: Text(amb?.nome ?? '')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _nova,
-        icon: const Icon(Icons.add_a_photo),
-        label: const Text('Nova patologia'),
+    final pend = itens?.where((i) => i.incompleto).length ?? 0;
+    final fotos = itens?.fold<int>(0, (s, i) => s + i.fotos.length) ?? 0;
+    final criticas = itens?.where((i) => i.criticidade == 'Crítica').length ?? 0;
+
+    return PaginaPainel(
+      tituloBarra: 'Ambiente',
+      fab: (itens == null || itens.isEmpty)
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _nova,
+              icon: const Icon(Icons.add_a_photo_rounded),
+              label: const Text('Nova patologia'),
+            ),
+      painel: Painel(
+        sobretitulo: _area?.nome,
+        titulo: amb?.nome ?? '',
+        subtitulo: amb == null ? null : infoStatus(amb.status).$3,
+        indicadores: [
+          Indicador(Icons.report_outlined, '${itens?.length ?? 0}', 'Patologias'),
+          Indicador(Icons.photo_camera_outlined, '$fotos', 'Fotos'),
+          criticas > 0
+              ? Indicador(Icons.local_fire_department_outlined, '$criticas', 'Críticas',
+                  destaque: const Color(0xFFFF8A80))
+              : Indicador(Icons.pending_actions_outlined, '$pend', 'Pendentes',
+                  destaque: pend > 0 ? Cores.ambar : null),
+        ],
       ),
-      body: (itens == null || amb == null)
-          ? const Center(child: CircularProgressIndicator())
-          : itens.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(amb.semPatologias ? Icons.check_circle : Icons.search,
-                          size: 72, color: amb.semPatologias ? Colors.green : Colors.grey),
-                      const SizedBox(height: 16),
-                      Text(
-                        amb.semPatologias
-                            ? 'Inspecionado sem patologias aparentes'
-                            : 'Nenhuma patologia registrada.',
-                        style: Theme.of(context).textTheme.titleMedium,
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 24),
-                      amb.semPatologias
-                          ? OutlinedButton.icon(
-                              onPressed: () => _semPatologias(false),
-                              icon: const Icon(Icons.undo),
-                              label: const Text('Desmarcar'))
-                          : FilledButton.tonalIcon(
-                              style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
-                              onPressed: () => _semPatologias(true),
-                              icon: const Icon(Icons.check_circle, color: Colors.green),
-                              label: const Text('Inspecionado sem patologias aparentes')),
-                    ]),
-                  ),
-                )
-              : largura
-                  ? GridView.builder(
-                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
-                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 520, mainAxisExtent: 132, crossAxisSpacing: 8, mainAxisSpacing: 8),
-                      itemCount: itens.length,
-                      itemBuilder: (_, i) => _CartaoItem(itens[i], i + 1, () => _editar(itens[i])),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 96),
-                      itemCount: itens.length,
-                      itemBuilder: (_, i) => Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: SizedBox(height: 124, child: _CartaoItem(itens[i], i + 1, () => _editar(itens[i]))),
-                      ),
-                    ),
+      slivers: [
+        if (itens == null || amb == null)
+          const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
+        else if (itens.isEmpty)
+          SliverToBoxAdapter(child: _semItens(amb))
+        else ...[
+          const SliverToBoxAdapter(child: TituloSecao('Patologias')),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 110),
+            sliver: SliverGrid(
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 420,
+                mainAxisExtent: 300,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (_, i) => _CartaoPatologia(itens[i], i + 1, () => _editar(itens[i])),
+                childCount: itens.length,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _semItens(Ambiente amb) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 28, 20, 40),
+      child: Column(children: [
+        if (amb.semPatologias) ...[
+          Container(
+            width: 112,
+            height: 112,
+            decoration: BoxDecoration(color: Cores.verde.withValues(alpha: 0.12), shape: BoxShape.circle),
+            child: const Icon(Icons.verified_rounded, size: 60, color: Cores.verde),
+          ),
+          const SizedBox(height: 16),
+          Text('Inspecionado sem patologias aparentes',
+              style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
+          const SizedBox(height: 6),
+          Text('Este ambiente aparece no relatório como vistoriado e sem pontos a corrigir.',
+              textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
+          const SizedBox(height: 20),
+          OutlinedButton.icon(
+              onPressed: () => _semPatologias(false), icon: const Icon(Icons.undo), label: const Text('Desmarcar')),
+        ] else ...[
+          Text('O que você encontrou aqui?', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 18),
+          _BotaoGrande(
+            icone: Icons.add_a_photo_rounded,
+            titulo: 'Registrar patologia',
+            texto: 'Tirar foto e ditar a descrição',
+            cor: Cores.marinho,
+            onTap: _nova,
+          ),
+          const SizedBox(height: 12),
+          _BotaoGrande(
+            icone: Icons.verified_rounded,
+            titulo: 'Sem patologias aparentes',
+            texto: 'Marcar como inspecionado, sem foto',
+            cor: Cores.verde,
+            onTap: () => _semPatologias(true),
+          ),
+        ],
+      ]),
     );
   }
 }
 
-class _CartaoItem extends StatelessWidget {
+class _BotaoGrande extends StatelessWidget {
+  final IconData icone;
+  final String titulo, texto;
+  final Color cor;
+  final VoidCallback onTap;
+  const _BotaoGrande({required this.icone, required this.titulo, required this.texto, required this.cor, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Material(
+          color: cor,
+          borderRadius: BorderRadius.circular(24),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Row(children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(18)),
+                  child: Icon(icone, color: Colors.white, size: 30),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(titulo, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    Text(texto, style: const TextStyle(color: Colors.white70)),
+                  ]),
+                ),
+                const Icon(Icons.arrow_forward_rounded, color: Colors.white),
+              ]),
+            ),
+          ),
+        ),
+      );
+}
+
+class _CartaoPatologia extends StatelessWidget {
   final Item it;
   final int n;
   final VoidCallback onTap;
-  const _CartaoItem(this.it, this.n, this.onTap);
+  const _CartaoPatologia(this.it, this.n, this.onTap);
 
   @override
   Widget build(BuildContext context) {
-    final locais = [if (it.piso) 'Piso', if (it.parede) 'Parede', if (it.teto) 'Teto'].join(' · ');
+    final cs = Theme.of(context).colorScheme;
+    final locais = [if (it.piso) 'Piso', if (it.parede) 'Parede', if (it.teto) 'Teto'];
     return Card(
       clipBehavior: Clip.antiAlias,
-      margin: EdgeInsets.zero,
       child: InkWell(
         onTap: onTap,
-        child: Row(children: [
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          // Foto com etiquetas por cima
           SizedBox(
-            width: 116,
-            height: double.infinity,
-            child: it.fotos.isEmpty
-                ? Container(color: Colors.black12, child: const Icon(Icons.no_photography, color: Colors.grey))
-                : Stack(fit: StackFit.expand, children: [
-                    Image.file(File(it.fotos.first.caminho), fit: BoxFit.cover, cacheWidth: 300),
-                    if (it.fotos.length > 1)
-                      Positioned(
-                        right: 4,
-                        bottom: 4,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
-                          child: Text('${it.fotos.length}', style: const TextStyle(color: Colors.white)),
-                        ),
-                      ),
-                  ]),
+            height: 160,
+            child: Stack(fit: StackFit.expand, children: [
+              it.fotos.isEmpty
+                  ? Container(
+                      color: cs.surfaceContainerHighest,
+                      child: Icon(Icons.no_photography_outlined, size: 40, color: cs.outline),
+                    )
+                  : Image.file(File(it.fotos.first.caminho), fit: BoxFit.cover, cacheWidth: 700),
+              // degradê para dar leitura às etiquetas
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.center,
+                    colors: [Color(0x88000000), Color(0x00000000)],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 10,
+                top: 10,
+                child: _Pilula('#$n', Colors.white, Colors.black.withValues(alpha: 0.45)),
+              ),
+              if (it.criticidade.isNotEmpty)
+                Positioned(
+                  right: 10,
+                  top: 10,
+                  child: _Pilula(it.criticidade, Colors.white, Cores.criticidade(it.criticidade)),
+                ),
+              if (it.fotos.length > 1)
+                Positioned(
+                  right: 10,
+                  bottom: 10,
+                  child: _Pilula('${it.fotos.length} fotos', Colors.white, Colors.black.withValues(alpha: 0.55),
+                      icone: Icons.photo_library_outlined),
+                ),
+            ]),
           ),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(
                   it.descricao.isEmpty ? '(sem descrição)' : it.descricao,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(fontSize: 15, height: 1.3),
                 ),
                 const Spacer(),
-                Text(
-                  [
-                    if (locais.isNotEmpty) locais,
-                    if (it.criticidade.isNotEmpty) it.criticidade,
-                    if (it.prazo.isNotEmpty) it.prazo,
-                  ].join(' · '),
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                if (it.incompleto)
-                  Row(children: [
-                    const Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 16),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text('Falta: ${it.faltando.join(', ')}',
-                          style: const TextStyle(color: Colors.orange, fontSize: 12),
-                          overflow: TextOverflow.ellipsis),
-                    ),
-                  ]),
+                Wrap(spacing: 6, runSpacing: 4, children: [
+                  for (final l in locais) Etiqueta(l, Cores.marinhoClaro),
+                  if (it.prazo.isNotEmpty) Etiqueta(it.prazo, cs.onSurfaceVariant, icone: Icons.schedule_rounded),
+                  if (it.incompleto)
+                    Etiqueta('Falta: ${it.faltando.join(', ')}', Cores.ambar, icone: Icons.edit_note_rounded),
+                ]),
               ]),
             ),
           ),
@@ -185,4 +280,21 @@ class _CartaoItem extends StatelessWidget {
       ),
     );
   }
+}
+
+class _Pilula extends StatelessWidget {
+  final String texto;
+  final Color cor, fundo;
+  final IconData? icone;
+  const _Pilula(this.texto, this.cor, this.fundo, {this.icone});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(color: fundo, borderRadius: BorderRadius.circular(20)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (icone != null) ...[Icon(icone, size: 14, color: cor), const SizedBox(width: 4)],
+          Text(texto, style: TextStyle(color: cor, fontWeight: FontWeight.w800, fontSize: 12)),
+        ]),
+      );
 }

@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'db.dart';
 import 'screens/obras.dart';
+import 'tema.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -15,7 +16,6 @@ class InspecaoApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const semente = Color(0xFF1F4E79);
     return MaterialApp(
       title: 'Inspeção Predial',
       debugShowCheckedModeBanner: false,
@@ -26,14 +26,8 @@ class InspecaoApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: semente),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: semente, brightness: Brightness.dark),
-        useMaterial3: true,
-      ),
+      theme: temaApp(Brightness.light),
+      darkTheme: temaApp(Brightness.dark),
       home: const ObrasScreen(),
     );
   }

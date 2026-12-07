@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../db.dart';
 import '../report/gerar.dart';
+import '../tema.dart';
 import '../widgets/comum.dart';
 import 'ambientes.dart';
 
@@ -9,6 +10,17 @@ const sugestoesArea = [
   'Térreo', 'Subsolo 01', 'Subsolo 02', 'Coberta', 'Mezanino', 'Pavimento tipo',
   'Fachada', 'Área de lazer', 'Apartamento ',
 ];
+
+IconData iconeArea(String nome) {
+  final n = nome.toLowerCase();
+  if (n.contains('apart')) return Icons.door_front_door_outlined;
+  if (n.contains('subsolo') || n.contains('garagem')) return Icons.local_parking_rounded;
+  if (n.contains('cobert') || n.contains('telhad')) return Icons.roofing_rounded;
+  if (n.contains('fachada')) return Icons.business_rounded;
+  if (n.contains('lazer') || n.contains('piscina')) return Icons.pool_rounded;
+  if (n.contains('térreo') || n.contains('terreo')) return Icons.foundation_rounded;
+  return Icons.layers_rounded;
+}
 
 class AreasScreen extends StatefulWidget {
   final int obraId;
@@ -21,6 +33,7 @@ class AreasScreen extends StatefulWidget {
 class _AreasScreenState extends State<AreasScreen> {
   Obra? _obra;
   List<Area>? _areas;
+  Map<int, Resumo> _resumos = {};
 
   @override
   void initState() {
@@ -31,36 +44,37 @@ class _AreasScreenState extends State<AreasScreen> {
   Future<void> _carregar() async {
     final o = await Db.i.obra(widget.obraId);
     final a = await Db.i.areas(widget.obraId);
-    if (mounted) setState(() {
-      _obra = o;
-      _areas = a;
-    });
+    final r = await Db.i.resumoAreas(widget.obraId);
+    if (mounted) {
+      setState(() {
+        _obra = o;
+        _areas = a;
+        _resumos = r;
+      });
+    }
+  }
+
+  Future<void> _abrir(int id) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => AmbientesScreen(areaId: id)));
+    _carregar();
   }
 
   Future<void> _nova() async {
     final usados = await Db.i.nomesUsados('areas');
     final sug = {...sugestoesArea, ...usados}.toList();
-    final nome = await pedirNome(context, titulo: 'Nova área vistoriada', sugestoes: sug);
+    final nome = await pedirNome(context, titulo: 'Nova área vistoriada', sugestoes: sug, icone: Icons.layers_rounded);
     if (nome == null) return;
     final id = await Db.i.criarArea(widget.obraId, nome);
-    if (!mounted) return;
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => AmbientesScreen(areaId: id)));
-    _carregar();
+    await _abrir(id);
   }
 
   Future<void> _menu(Area a) async {
-    final acao = await showModalBottomSheet<String>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(title: Text(a.nome, style: const TextStyle(fontWeight: FontWeight.bold))),
-          ListTile(leading: const Icon(Icons.edit), title: const Text('Renomear'), onTap: () => Navigator.pop(ctx, 'ren')),
-          ListTile(leading: const Icon(Icons.event), title: Text('Data da vistoria: ${dataCurta(a.data)}'), onTap: () => Navigator.pop(ctx, 'data')),
-          ListTile(leading: const Icon(Icons.picture_as_pdf), title: const Text('Gerar relatório desta área'), onTap: () => Navigator.pop(ctx, 'pdf')),
-          ListTile(leading: const Icon(Icons.delete, color: Colors.red), title: const Text('Excluir área'), onTap: () => Navigator.pop(ctx, 'del')),
-        ]),
-      ),
-    );
+    final acao = await menuOpcoes(context, a.nome, [
+      const OpcaoMenu('pdf', Icons.picture_as_pdf_outlined, 'Gerar relatório desta área'),
+      OpcaoMenu('data', Icons.event_outlined, 'Data da vistoria', detalhe: dataCurta(a.data)),
+      const OpcaoMenu('ren', Icons.edit_outlined, 'Renomear'),
+      const OpcaoMenu('del', Icons.delete_outline, 'Excluir área', cor: Cores.vermelho),
+    ]);
     switch (acao) {
       case 'ren':
         final nome = await pedirNome(context, titulo: 'Renomear área', inicial: a.nome);
@@ -80,51 +94,117 @@ class _AreasScreenState extends State<AreasScreen> {
     _carregar();
   }
 
+  void _relatorioObra() {
+    final areas = _areas;
+    if (areas == null || areas.isEmpty) return;
+    gerarRelatorio(context, obraId: widget.obraId, areaIds: [for (final a in areas) a.id]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final areas = _areas;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_obra?.nome ?? ''),
-        actions: [
-          IconButton(
-            tooltip: 'Relatório da obra inteira',
-            icon: const Icon(Icons.picture_as_pdf),
-            onPressed: (areas == null || areas.isEmpty)
-                ? null
-                : () => gerarRelatorio(context, obraId: widget.obraId, areaIds: [for (final a in areas) a.id]),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
+    final total = _resumos.values.fold(const Resumo(), (a, b) => a + b);
+    final temAreas = areas != null && areas.isNotEmpty;
+
+    return PaginaPainel(
+      tituloBarra: 'Obra',
+      onRefresh: _carregar,
+      acoes: [
+        IconButton(
+          tooltip: 'Relatório da obra inteira',
+          icon: const Icon(Icons.picture_as_pdf_outlined),
+          onPressed: temAreas ? _relatorioObra : null,
+        ),
+      ],
+      fab: FloatingActionButton.extended(
         onPressed: _nova,
-        icon: const Icon(Icons.add),
+        icon: const Icon(Icons.add_rounded),
         label: const Text('Nova área'),
       ),
-      body: areas == null
-          ? const Center(child: CircularProgressIndicator())
-          : areas.isEmpty
-              ? const Vazio(Icons.layers, 'Nenhuma área vistoriada.\nEx.: Apartamento 1001, Subsolo 02, Térreo, Coberta.')
-              : ListView.separated(
-                  padding: const EdgeInsets.only(bottom: 96),
-                  itemCount: areas.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (_, i) {
-                    final a = areas[i];
-                    return ListTile(
-                      minVerticalPadding: 16,
-                      leading: const Icon(Icons.layers, size: 30),
-                      title: Text(a.nome, style: const TextStyle(fontSize: 18)),
-                      subtitle: Text('Vistoria em ${dataCurta(a.data)}'),
-                      trailing: IconButton(icon: const Icon(Icons.more_vert), onPressed: () => _menu(a)),
-                      onTap: () async {
-                        await Navigator.push(context, MaterialPageRoute(builder: (_) => AmbientesScreen(areaId: a.id)));
-                        _carregar();
-                      },
-                      onLongPress: () => _menu(a),
-                    );
-                  },
-                ),
+      painel: Painel(
+        sobretitulo: 'Condomínio',
+        titulo: _obra?.nome ?? '',
+        subtitulo: '${total.areas} área(s) · ${total.ambientes} ambiente(s) · ${total.fotos} foto(s)',
+        progresso: total.ambientes == 0 ? null : total.progresso,
+        rotuloProgresso: '${total.inspecionados}/${total.ambientes} inspecionados',
+        indicadores: [
+          Indicador(Icons.report_outlined, '${total.itens}', 'Patologias'),
+          Indicador(Icons.local_fire_department_outlined, '${total.criticas}', 'Críticas',
+              destaque: total.criticas > 0 ? const Color(0xFFFF8A80) : null),
+          Indicador(Icons.pending_actions_outlined, '${total.incompletos}', 'Pendentes',
+              destaque: total.incompletos > 0 ? Cores.ambar : null),
+        ],
+      ),
+      slivers: [
+        if (areas == null)
+          const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
+        else if (areas.isEmpty)
+          const SliverToBoxAdapter(
+            child: Vazio(Icons.layers_rounded, 'Nenhuma área vistoriada',
+                'Cadastre as áreas da obra.\nEx.: Apartamento 1001, Subsolo 02, Térreo, Coberta.'),
+          )
+        else ...[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: _BotaoRelatorio(onTap: _relatorioObra),
+            ),
+          ),
+          const SliverToBoxAdapter(child: TituloSecao('Áreas vistoriadas')),
+          ListaCartoes(
+            quantidade: areas.length,
+            alturaGrade: 160,
+            item: (i) {
+              final a = areas[i];
+              final r = _resumos[a.id] ?? const Resumo();
+              final concluida = r.ambientes > 0 && r.progresso >= 1;
+              return CartaoEntrada(
+                icone: iconeArea(a.nome),
+                cor: concluida ? Cores.verde : Cores.marinhoClaro,
+                titulo: a.nome,
+                subtitulo: 'Vistoria em ${dataCurta(a.data)} · ${r.inspecionados}/${r.ambientes} ambientes',
+                etiquetas: [
+                  if (r.itens > 0) Etiqueta('${r.itens} patologia(s)', Cores.marinhoClaro, icone: Icons.report_outlined),
+                  if (r.criticas > 0) Etiqueta('${r.criticas} crítica(s)', Cores.vermelho, icone: Icons.local_fire_department),
+                  if (r.incompletos > 0) Etiqueta('${r.incompletos} pendente(s)', Cores.ambar, icone: Icons.pending_actions),
+                  if (concluida && r.itens == 0) const Etiqueta('Sem pontos a corrigir', Cores.verde, icone: Icons.verified),
+                ],
+                progresso: r.ambientes == 0 ? null : r.progresso,
+                onTap: () => _abrir(a.id),
+                onMenu: () => _menu(a),
+              );
+            },
+          ),
+        ],
+      ],
     );
   }
+}
+
+class _BotaoRelatorio extends StatelessWidget {
+  final VoidCallback onTap;
+  const _BotaoRelatorio({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(children: [
+              const CaixaIcone(Icons.picture_as_pdf_rounded, Cores.vermelho, tamanho: 48),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Relatório da obra inteira', style: Theme.of(context).textTheme.titleMedium),
+                  Text('Gerar PDF com todas as áreas e compartilhar',
+                      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13)),
+                ]),
+              ),
+              const Icon(Icons.arrow_forward_rounded),
+            ]),
+          ),
+        ),
+      );
 }

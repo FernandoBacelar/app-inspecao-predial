@@ -28,3 +28,8 @@ if "RecognitionService" not in x:
 
 m.write_text(x, encoding="utf-8")
 print(x)
+
+# Ícone do app (adaptativo, vetorial) e tela de abertura azul-marinho
+import shutil
+shutil.copytree("tool/android_res", "android/app/src/main/res", dirs_exist_ok=True)
+print("Recursos copiados: ícone e tela de abertura")

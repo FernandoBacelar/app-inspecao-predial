@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../db.dart';
+import '../tema.dart';
 import '../widgets/comum.dart';
 import '../widgets/ditado.dart';
 
@@ -138,99 +139,128 @@ class _ItemScreenState extends State<ItemScreen> {
 
   Widget _fotos() {
     final it = _it!;
-    final cs = Theme.of(context).colorScheme;
     return SizedBox(
-      height: 132,
+      height: 150,
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
-          for (final f in it.fotos)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: GestureDetector(
-                onTap: () => _verFoto(f),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Stack(children: [
-                    Image.file(File(f.caminho), width: 132, height: 132, fit: BoxFit.cover, cacheWidth: 400),
-                    Positioned(
-                      left: 0,
-                      bottom: 0,
-                      child: Container(
-                        color: Colors.black54,
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        child: Text('Nº ${f.numero}', style: const TextStyle(color: Colors.white, fontSize: 12)),
-                      ),
+          // Botão grande de câmera; toque longo abre a galeria
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: Material(
+              color: Cores.marinho,
+              borderRadius: BorderRadius.circular(22),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => _foto(ImageSource.camera),
+                onLongPress: () => _foto(ImageSource.gallery),
+                child: SizedBox(
+                  width: 130,
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: const BoxDecoration(color: Cores.ambar, shape: BoxShape.circle),
+                      child: const Icon(Icons.photo_camera_rounded, size: 30, color: Color(0xFF2B1A00)),
                     ),
+                    const SizedBox(height: 10),
+                    Text(it.fotos.isEmpty ? 'Tirar foto' : 'Outra foto',
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                    const Text('segure: galeria', style: TextStyle(color: Colors.white60, fontSize: 11)),
                   ]),
                 ),
               ),
             ),
-          // Botão grande de câmera; toque longo abre a galeria
-          InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: () => _foto(ImageSource.camera),
-            onLongPress: () => _foto(ImageSource.gallery),
-            child: Container(
-              width: 132,
-              decoration: BoxDecoration(
-                color: cs.primaryContainer,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(Icons.add_a_photo, size: 40, color: cs.onPrimaryContainer),
-                const SizedBox(height: 6),
-                Text(it.fotos.isEmpty ? 'Tirar foto' : 'Outra foto',
-                    style: TextStyle(color: cs.onPrimaryContainer)),
-                Text('(segure: galeria)', style: TextStyle(color: cs.onPrimaryContainer, fontSize: 10)),
-              ]),
-            ),
           ),
+          for (final f in it.fotos)
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: GestureDetector(
+                onTap: () => _verFoto(f),
+                child: Hero(
+                  tag: 'foto_${f.id}',
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(22),
+                    child: Stack(children: [
+                      Image.file(File(f.caminho), width: 150, height: 150, fit: BoxFit.cover, cacheWidth: 450),
+                      Positioned(
+                        left: 8,
+                        bottom: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)),
+                          child: Text('Nº ${f.numero}',
+                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
 
-  Widget _rotulo(String t) => Padding(
-        padding: const EdgeInsets.only(top: 18, bottom: 8),
-        child: Text(t, style: Theme.of(context).textTheme.titleSmall),
+  /// Cartão de seção com ícone e título.
+  Widget _secao(IconData icone, String titulo, List<Widget> filhos, {Widget? extra}) => Card(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              CaixaIcone(icone, Theme.of(context).colorScheme.primary, tamanho: 34),
+              const SizedBox(width: 10),
+              Expanded(child: Text(titulo, style: Theme.of(context).textTheme.titleMedium)),
+              if (extra != null) extra,
+            ]),
+            const SizedBox(height: 14),
+            ...filhos,
+          ]),
+        ),
       );
+
+  Widget _opcional() => Text('opcional', style: TextStyle(color: Theme.of(context).colorScheme.outline, fontSize: 12));
 
   List<Widget> _camposPrincipais() {
     final it = _it!;
     return [
-      TextField(
-        controller: _desc,
-        onChanged: (_) => _mudou(),
-        minLines: 3,
-        maxLines: 8,
-        textCapitalization: TextCapitalization.sentences,
-        decoration: const InputDecoration(
-          labelText: 'Descrição da patologia',
-          border: OutlineInputBorder(),
-          alignLabelWithHint: true,
+      _secao(Icons.photo_library_outlined, 'Fotos', [_fotos()],
+          extra: Text('${it.fotos.length}', style: Theme.of(context).textTheme.titleMedium)),
+      const SizedBox(height: 12),
+      _secao(Icons.record_voice_over_outlined, 'Descrição da patologia', [
+        TextField(
+          controller: _desc,
+          onChanged: (_) => _mudou(),
+          minLines: 3,
+          maxLines: 8,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(hintText: 'Dite ou digite o que foi encontrado…'),
         ),
-      ),
-      const SizedBox(height: 8),
-      BotaoDitado(controller: _desc, onChanged: _mudou, grande: true),
-      _rotulo('Local'),
-      Row(children: [
-        for (final (nome, valor, set) in [
-          ('Piso', it.piso, (bool v) => it.piso = v),
-          ('Parede', it.parede, (bool v) => it.parede = v),
-          ('Teto', it.teto, (bool v) => it.teto = v),
-        ])
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: FilterChip(
-                label: SizedBox(width: double.infinity, child: Text(nome, textAlign: TextAlign.center)),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                selected: valor,
-                onSelected: (v) => _set(() => set(v)),
+        const SizedBox(height: 10),
+        BotaoDitado(controller: _desc, onChanged: _mudou, grande: true),
+      ]),
+      const SizedBox(height: 12),
+      _secao(Icons.view_in_ar_outlined, 'Onde', [
+        Row(children: [
+          for (final (nome, icone, valor, set) in [
+            ('Piso', Icons.grid_on_rounded, it.piso, (bool v) => it.piso = v),
+            ('Parede', Icons.border_left_rounded, it.parede, (bool v) => it.parede = v),
+            ('Teto', Icons.border_top_rounded, it.teto, (bool v) => it.teto = v),
+          ])
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: _Alternador(
+                  rotulo: nome,
+                  icone: icone,
+                  marcado: valor,
+                  cor: Cores.marinhoClaro,
+                  onTap: () => _set(() => set(!valor)),
+                ),
               ),
             ),
-          ),
+        ]),
       ]),
     ];
   }
@@ -239,55 +269,81 @@ class _ItemScreenState extends State<ItemScreen> {
     final it = _it!;
     final prazoCustom = it.prazo.isNotEmpty && !prazosSugeridos.contains(it.prazo);
     return [
-      _rotulo('Recomendação técnica'),
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(
-          child: TextField(
-            controller: _rec,
-            onChanged: (_) => _mudou(),
-            minLines: 2,
-            maxLines: 6,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'Recomenda-se…'),
-          ),
-        ),
-        const SizedBox(width: 8),
-        BotaoDitado(controller: _rec, onChanged: _mudou),
-      ]),
-      _rotulo('Criticidade'),
-      SegmentedButton<String>(
-        segments: [for (final c in criticidades) ButtonSegment(value: c, label: Text(c))],
-        selected: {if (it.criticidade.isNotEmpty) it.criticidade},
-        emptySelectionAllowed: true,
-        showSelectedIcon: false,
-        onSelectionChanged: (s) => _set(() => it.criticidade = s.isEmpty ? '' : s.first),
-      ),
-      _rotulo('Prazo'),
-      Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final p in prazosSugeridos)
-          ChoiceChip(
-            label: Text(p),
-            selected: it.prazo == p,
-            onSelected: (v) => _set(() => it.prazo = v ? p : ''),
-          ),
-        ChoiceChip(
-          label: Text(prazoCustom ? it.prazo : 'Outro…'),
-          selected: prazoCustom,
-          onSelected: (_) => _prazoOutro(),
-        ),
-      ]),
       if (it.incompleto)
         Padding(
-          padding: const EdgeInsets.only(top: 16),
-          child: Row(children: [
-            const Icon(Icons.warning_amber_rounded, color: Colors.orange),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text('Pode preencher depois. Falta: ${it.faltando.join(', ')}.',
-                  style: const TextStyle(color: Colors.orange)),
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Cores.ambar.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Cores.ambar.withValues(alpha: 0.4)),
             ),
-          ]),
+            child: Row(children: [
+              const Icon(Icons.edit_note_rounded, color: Cores.ambar),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text('Pode completar depois. Falta: ${it.faltando.join(', ')}.',
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+              ),
+            ]),
+          ),
         ),
+      _secao(Icons.engineering_outlined, 'Recomendação técnica', [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: TextField(
+              controller: _rec,
+              onChanged: (_) => _mudou(),
+              minLines: 2,
+              maxLines: 6,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(hintText: 'Recomenda-se…'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          BotaoDitado(controller: _rec, onChanged: _mudou),
+        ]),
+      ], extra: _opcional()),
+      const SizedBox(height: 12),
+      _secao(Icons.speed_rounded, 'Criticidade', [
+        Row(children: [
+          for (final c in criticidades)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: _Alternador(
+                  rotulo: c,
+                  icone: switch (c) {
+                    'Mínima' => Icons.signal_cellular_alt_1_bar_rounded,
+                    'Média' => Icons.signal_cellular_alt_2_bar_rounded,
+                    _ => Icons.signal_cellular_alt_rounded,
+                  },
+                  marcado: it.criticidade == c,
+                  cor: Cores.criticidade(c),
+                  onTap: () => _set(() => it.criticidade = it.criticidade == c ? '' : c),
+                ),
+              ),
+            ),
+        ]),
+      ], extra: _opcional()),
+      const SizedBox(height: 12),
+      _secao(Icons.event_available_outlined, 'Prazo', [
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final p in prazosSugeridos)
+            ChoiceChip(
+              label: Text(p),
+              selected: it.prazo == p,
+              onSelected: (v) => _set(() => it.prazo = v ? p : ''),
+            ),
+          ChoiceChip(
+            avatar: prazoCustom ? null : const Icon(Icons.add, size: 18),
+            label: Text(prazoCustom ? it.prazo : 'Outro'),
+            selected: prazoCustom,
+            onSelected: (_) => _prazoOutro(),
+          ),
+        ]),
+      ], extra: _opcional()),
     ];
   }
 
@@ -303,15 +359,27 @@ class _ItemScreenState extends State<ItemScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(_amb?.nome ?? ''),
+          title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Patologia', style: TextStyle(fontSize: 12, color: Cores.ambar, fontWeight: FontWeight.w800)),
+            Text(_amb?.nome ?? '', overflow: TextOverflow.ellipsis),
+          ]),
           actions: [
             IconButton(tooltip: 'Excluir', icon: const Icon(Icons.delete_outline), onPressed: _excluir),
-            IconButton(
-              tooltip: 'Concluir',
-              icon: const Icon(Icons.check),
-              onPressed: () => Navigator.maybePop(context),
-            ),
           ],
+        ),
+        bottomNavigationBar: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(54),
+                backgroundColor: Cores.marinho,
+              ),
+              onPressed: () => Navigator.maybePop(context),
+              icon: const Icon(Icons.check_rounded),
+              label: const Text('Concluir', style: TextStyle(fontSize: 16)),
+            ),
+          ),
         ),
         body: it == null
             ? const Center(child: CircularProgressIndicator())
@@ -320,27 +388,62 @@ class _ItemScreenState extends State<ItemScreen> {
                   // Fold aberto: duas colunas
                   return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Expanded(
-                      child: ListView(padding: const EdgeInsets.all(16), children: [
-                        _fotos(),
-                        const SizedBox(height: 16),
-                        ..._camposPrincipais(),
-                      ]),
+                      child: ListView(padding: const EdgeInsets.all(16), children: _camposPrincipais()),
                     ),
-                    const VerticalDivider(width: 1),
                     Expanded(
-                      child: ListView(padding: const EdgeInsets.all(16), children: _camposOpcionais()),
+                      child: ListView(
+                          padding: const EdgeInsets.fromLTRB(0, 16, 16, 16), children: _camposOpcionais()),
                     ),
                   ]);
                 }
                 // Fold fechado: uma coluna, captura rápida no topo
-                return ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 32), children: [
-                  _fotos(),
-                  const SizedBox(height: 16),
+                return ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 24), children: [
                   ..._camposPrincipais(),
-                  const Divider(height: 32),
+                  const SizedBox(height: 12),
                   ..._camposOpcionais(),
                 ]);
               }),
+      ),
+    );
+  }
+}
+
+/// Botão quadrado que liga/desliga (Piso/Parede/Teto, criticidade).
+class _Alternador extends StatelessWidget {
+  final String rotulo;
+  final IconData icone;
+  final bool marcado;
+  final Color cor;
+  final VoidCallback onTap;
+  const _Alternador({required this.rotulo, required this.icone, required this.marcado, required this.cor, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      decoration: BoxDecoration(
+        color: marcado ? cor : cs.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: marcado ? cor : cs.outlineVariant),
+        boxShadow: marcado ? [BoxShadow(color: cor.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 4))] : null,
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Column(children: [
+              Icon(marcado ? Icons.check_circle_rounded : icone, color: marcado ? Colors.white : cor),
+              const SizedBox(height: 6),
+              Text(rotulo,
+                  style: TextStyle(
+                      fontWeight: FontWeight.w800, color: marcado ? Colors.white : cs.onSurface)),
+            ]),
+          ),
+        ),
       ),
     );
   }
@@ -359,7 +462,7 @@ class _FotoTela extends StatelessWidget {
           title: Text('Foto nº ${f.numero}'),
           actions: [
             IconButton(
-              icon: const Icon(Icons.delete),
+              icon: const Icon(Icons.delete_outline),
               onPressed: () async {
                 if (await confirmar(context, 'Apagar foto nº ${f.numero}?', 'A foto será apagada do celular.')) {
                   if (context.mounted) Navigator.pop(context, true);
@@ -368,6 +471,8 @@ class _FotoTela extends StatelessWidget {
             ),
           ],
         ),
-        body: InteractiveViewer(child: Center(child: Image.file(File(f.caminho)))),
+        body: InteractiveViewer(
+          child: Center(child: Hero(tag: 'foto_${f.id}', child: Image.file(File(f.caminho)))),
+        ),
       );
 }
