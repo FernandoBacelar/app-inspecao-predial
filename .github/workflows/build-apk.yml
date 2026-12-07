@@ -48,7 +48,8 @@ jobs:
           flutter build apk --release
           --build-name=1.0.${{ github.run_number }}
           --build-number=${{ github.run_number }}
-          --dart-define=MS_CLIENT_ID=${{ vars.MS_CLIENT_ID }}
+          --dart-define=GOOGLE_CLIENT_ID=${{ vars.GOOGLE_CLIENT_ID }}
+          --dart-define=GOOGLE_CLIENT_SECRET=${{ secrets.GOOGLE_CLIENT_SECRET }}
 
       - name: Assinar APK
         env:
@@ -97,7 +98,8 @@ jobs:
           flutter build windows --release
           --build-name=1.0.${{ github.run_number }}
           --build-number=${{ github.run_number }}
-          --dart-define=MS_CLIENT_ID=${{ vars.MS_CLIENT_ID }}
+          --dart-define=GOOGLE_CLIENT_ID=${{ vars.GOOGLE_CLIENT_ID }}
+          --dart-define=GOOGLE_CLIENT_SECRET=${{ secrets.GOOGLE_CLIENT_SECRET }}
 
       - name: Empacotar
         shell: pwsh

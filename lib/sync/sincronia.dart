@@ -7,11 +7,11 @@ import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 
 import '../db.dart';
-import 'onedrive.dart';
+import 'gdrive.dart';
 
 enum EstadoSync { semCadastro, desconectado, sincronizando, ok, erro }
 
-/// Sincronia automática com o OneDrive:
+/// Sincronia automática com o Google Drive:
 /// - ~20 s depois de qualquer alteração;
 /// - ao abrir o app e ao voltar para ele;
 /// - a cada 5 minutos.
@@ -30,7 +30,7 @@ class Sincronia with WidgetsBindingObserver {
   bool _rodando = false;
   bool _pendente = false;
 
-  OneDrive get _od => OneDrive.i;
+  GoogleDrive get _od => GoogleDrive.i;
 
   File get _arqUltima => File(p.join(Db.i.base.path, 'ultima_sincronia.txt'));
 
@@ -47,7 +47,7 @@ class Sincronia with WidgetsBindingObserver {
   }
 
   void _atualizarEstadoBase() {
-    if (!OneDrive.configurado) {
+    if (!GoogleDrive.configurado) {
       estado.value = EstadoSync.semCadastro;
     } else if (!_od.conectado) {
       estado.value = EstadoSync.desconectado;
@@ -80,7 +80,7 @@ class Sincronia with WidgetsBindingObserver {
   }
 
   Future<void> sincronizar() async {
-    if (!OneDrive.configurado || !_od.conectado) {
+    if (!GoogleDrive.configurado || !_od.conectado) {
       _atualizarEstadoBase();
       return;
     }
@@ -116,7 +116,7 @@ class Sincronia with WidgetsBindingObserver {
   /// Baixa, junta e devolve o arquivo de dados (repete se outro aparelho gravou no meio).
   Future<void> _dados() async {
     for (var tentativa = 0; tentativa < 4; tentativa++) {
-      progresso.value = 'Lendo dados do OneDrive…';
+      progresso.value = 'Lendo dados do Google Drive…';
       final (remoto, eTag) = await _od.baixarDados();
       if (remoto != null) {
         await Db.i.importar(jsonDecode(remoto) as Map<String, dynamic>);

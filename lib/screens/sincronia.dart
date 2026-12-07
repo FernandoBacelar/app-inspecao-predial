@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../sync/onedrive.dart';
+import '../sync/gdrive.dart';
 import '../sync/sincronia.dart';
 import '../tema.dart';
 import '../widgets/comum.dart';
@@ -17,7 +17,7 @@ String _quando(DateTime? d) {
 
 (IconData, Color, String) _info(EstadoSync e) => switch (e) {
       EstadoSync.semCadastro => (Icons.cloud_off_rounded, Cores.cinza, 'Sincronia não configurada'),
-      EstadoSync.desconectado => (Icons.cloud_off_rounded, Cores.cinza, 'OneDrive não conectado'),
+      EstadoSync.desconectado => (Icons.cloud_off_rounded, Cores.cinza, 'Google Drive não conectado'),
       EstadoSync.sincronizando => (Icons.cloud_sync_rounded, Cores.ambar, 'Sincronizando…'),
       EstadoSync.ok => (Icons.cloud_done_rounded, Cores.verde, 'Sincronizado'),
       EstadoSync.erro => (Icons.cloud_rounded, Cores.vermelho, 'Falha na sincronia'),
@@ -87,14 +87,14 @@ class _SincroniaScreenState extends State<SincroniaScreen> {
       valueListenable: s.estado,
       builder: (context, e, _) {
         final (icone, cor, texto) = _info(e);
-        final conectado = OneDrive.i.conectado;
+        final conectado = GoogleDrive.i.conectado;
         return PaginaPainel(
           tituloBarra: 'Sincronia',
           painel: Painel(
-            sobretitulo: 'OneDrive',
+            sobretitulo: 'Google Drive',
             titulo: texto,
             subtitulo: conectado
-                ? '${OneDrive.i.conta ?? 'Conta Microsoft'} · última: ${_quando(s.ultima)}'
+                ? '${GoogleDrive.i.conta ?? 'Conta Google'} · última: ${_quando(s.ultima)}'
                 : 'Celular e notebook com os mesmos dados',
           ),
           slivers: [
@@ -118,9 +118,9 @@ class _SincroniaScreenState extends State<SincroniaScreen> {
                                 prog ??
                                     switch (e) {
                                       EstadoSync.semCadastro =>
-                                        'Falta cadastrar o app na Microsoft. O Claude Code vai te guiar nisso.',
+                                        'Falta cadastrar o app no Google. O Claude Code vai te guiar nisso.',
                                       EstadoSync.desconectado =>
-                                        'Conecte sua conta Microsoft para sincronizar com o notebook/celular.',
+                                        'Conecte sua conta Google para sincronizar com o notebook/celular.',
                                       EstadoSync.erro => s.erro ?? 'Erro desconhecido',
                                       _ => 'Última sincronia: ${_quando(s.ultima)}',
                                     },
@@ -135,12 +135,12 @@ class _SincroniaScreenState extends State<SincroniaScreen> {
                   const SizedBox(height: 16),
                   if (e == EstadoSync.sincronizando || _ocupado) const LinearProgressIndicator(),
                   const SizedBox(height: 16),
-                  if (OneDrive.configurado && !conectado)
+                  if (GoogleDrive.configurado && !conectado)
                     FilledButton.icon(
                       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
                       onPressed: _ocupado ? null : () => _acao(s.conectar),
                       icon: const Icon(Icons.login_rounded),
-                      label: const Text('Conectar ao OneDrive'),
+                      label: const Text('Conectar ao Google Drive'),
                     ),
                   if (conectado) ...[
                     FilledButton.icon(
@@ -155,8 +155,8 @@ class _SincroniaScreenState extends State<SincroniaScreen> {
                       onPressed: _ocupado
                           ? null
                           : () async {
-                              if (await confirmar(context, 'Desconectar o OneDrive?',
-                                  'Os dados continuam neste aparelho e no OneDrive, mas deixam de sincronizar.',
+                              if (await confirmar(context, 'Desconectar o Google Drive?',
+                                  'Os dados continuam neste aparelho e no Google Drive, mas deixam de sincronizar.',
                                   ok: 'Desconectar')) {
                                 await _acao(s.desconectar);
                               }
@@ -172,9 +172,9 @@ class _SincroniaScreenState extends State<SincroniaScreen> {
                   const _Dica(Icons.bolt_rounded, 'Automática',
                       'Sincroniza sozinho ~20 segundos depois de cada alteração, ao abrir o app e a cada 5 minutos.'),
                   const _Dica(Icons.folder_rounded, 'Onde fica',
-                      'No seu OneDrive, pasta Aplicativos › Inspeção Predial (dados e fotos). Serve também de backup.'),
+                      'No seu Google Drive, pasta Meu Drive › Inspeção Predial (dados e fotos). Serve também de backup.'),
                   const _Dica(Icons.devices_rounded, 'Celular e notebook',
-                      'Conecte a mesma conta Microsoft nos dois. Se o mesmo item for alterado nos dois, vale a alteração mais recente.'),
+                      'Conecte a mesma conta Google nos dois. Se o mesmo item for alterado nos dois, vale a alteração mais recente.'),
                   const _Dica(Icons.wifi_off_rounded, 'Sem internet',
                       'O app continua funcionando normalmente; sincroniza quando a conexão voltar.'),
                 ]),

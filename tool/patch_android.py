@@ -26,7 +26,7 @@ if "RecognitionService" not in x:
     else:
         x = x.replace("</manifest>", "    <queries>\n" + voz + "    </queries>\n</manifest>", 1)
 
-# Login da Microsoft (OneDrive): retorno do navegador para o app
+# Login do Google (Google Drive): retorno do navegador para o app
 retorno = (
     '        <activity android:name="com.linusu.flutter_web_auth_2.CallbackActivity" android:exported="true">\n'
     '            <intent-filter android:label="flutter_web_auth_2">\n'
