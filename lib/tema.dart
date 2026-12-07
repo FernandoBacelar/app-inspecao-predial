@@ -9,6 +9,7 @@ class Cores {
   static const verde = Color(0xFF2E9D5B);
   static const vermelho = Color(0xFFD64545);
   static const cinza = Color(0xFF8A96A8);
+  static const roxo = Color(0xFF7E57C2); // IA
 
   static const gradiente = LinearGradient(
     colors: [marinho, marinhoClaro],

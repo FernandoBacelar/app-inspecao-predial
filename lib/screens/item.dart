@@ -5,9 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../db.dart';
+import '../ia/analise.dart';
+import '../ia/fila.dart';
+import '../ia/gemini.dart';
 import '../tema.dart';
 import '../widgets/comum.dart';
 import '../widgets/ditado.dart';
+import 'ia_config.dart';
 
 /// Captura e edição de uma patologia: fotos, ditado, Piso/Parede/Teto,
 /// recomendação, criticidade e prazo. Salva sozinho a cada alteração.
@@ -36,6 +40,11 @@ class _ItemScreenState extends State<ItemScreen> {
   void initState() {
     super.initState();
     _carregar();
+    FilaIA.i.mudou.addListener(_redesenhar);
+  }
+
+  void _redesenhar() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _carregar() async {
@@ -55,6 +64,7 @@ class _ItemScreenState extends State<ItemScreen> {
 
   @override
   void dispose() {
+    FilaIA.i.mudou.removeListener(_redesenhar);
     _timer?.cancel();
     _desc.dispose();
     _rec.dispose();
@@ -136,6 +146,183 @@ class _ItemScreenState extends State<ItemScreen> {
     final v = await pedirNome(context, titulo: 'Prazo', inicial: _it!.prazo,
         sugestoes: const ['15 dias', '2 meses', '18 meses', '24 meses']);
     if (v != null) _set(() => _it!.prazo = v);
+  }
+
+  // ------------------------------------------------------------------ IA
+
+  Future<void> _pedirIA() async {
+    final it = _it;
+    if (it == null) return;
+    if (it.fotos.isEmpty && _desc.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Tire uma foto ou dite a descrição antes de pedir a sugestão.')));
+      return;
+    }
+    await Gemini.i.carregar();
+    if (!Gemini.i.configurado) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const IAConfigScreen()));
+      if (!Gemini.i.configurado) return;
+    }
+    // a IA lê o item do banco: grava o que está na tela antes
+    _timer?.cancel();
+    it.descricao = _desc.text;
+    it.recomendacao = _rec.text;
+    await Db.i.salvarItem(it);
+    unawaited(FilaIA.i.pedir(it.id));
+  }
+
+  void _usar(String campo, SugestaoIA s) {
+    final it = _it!;
+    setState(() {
+      switch (campo) {
+        case 'descricao':
+          _desc.text = s.descricao;
+        case 'onde':
+          it.piso = s.piso;
+          it.parede = s.parede;
+          it.teto = s.teto;
+        case 'recomendacao':
+          _rec.text = s.recomendacao;
+        case 'criticidade':
+          it.criticidade = s.criticidade;
+        case 'prazo':
+          it.prazo = s.prazo;
+      }
+    });
+    _mudou();
+  }
+
+  void _usarTudo(SugestaoIA s) {
+    for (final c in ['descricao', 'onde', 'recomendacao', 'criticidade', 'prazo']) {
+      if (c == 'criticidade' && s.criticidade.isEmpty) continue;
+      if (c == 'prazo' && s.prazo.isEmpty) continue;
+      _usar(c, s);
+    }
+    FilaIA.i.descartar(_it!.id);
+  }
+
+  static String _onde(bool piso, bool parede, bool teto) =>
+      [if (piso) 'Piso', if (parede) 'Parede', if (teto) 'Teto'].join(', ').ifEmpty('(nenhum)');
+
+  Widget _linhaSugestao(String rotulo, String valor, bool usado, VoidCallback usar) => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+        decoration: BoxDecoration(
+          color: Cores.roxo.withValues(alpha: usado ? 0.04 : 0.10),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Cores.roxo.withValues(alpha: 0.35), style: usado ? BorderStyle.none : BorderStyle.solid),
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(rotulo.toUpperCase(),
+                  style: const TextStyle(color: Cores.roxo, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+              const SizedBox(height: 3),
+              Text(valor),
+            ]),
+          ),
+          usado
+              ? const Padding(
+                  padding: EdgeInsets.all(10),
+                  child: Icon(Icons.check_circle_rounded, color: Cores.verde),
+                )
+              : TextButton(onPressed: usar, child: const Text('Usar')),
+        ]),
+      );
+
+  Widget _painelIA() {
+    final it = _it!;
+    final ped = FilaIA.i.pedido(it.id);
+    final cs = Theme.of(context).colorScheme;
+    final miudo = TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5);
+    final List<Widget> filhos;
+    switch (ped?.situacao) {
+      case SituacaoIA.naFila:
+        filhos = [
+          Row(children: [
+            const Icon(Icons.hourglass_top_rounded, color: Cores.roxo),
+            const SizedBox(width: 10),
+            const Expanded(child: Text('Aguardando IA', style: TextStyle(fontWeight: FontWeight.w700))),
+            TextButton(onPressed: () => FilaIA.i.descartar(it.id), child: const Text('Cancelar')),
+          ]),
+          Text(
+              ped!.erro == null
+                  ? 'Será enviado sozinho assim que houver internet. Pode continuar a vistoria.'
+                  : '${ped.erro}\nVai tentar de novo sozinho.',
+              style: miudo),
+        ];
+      case SituacaoIA.analisando:
+        filhos = [
+          const LinearProgressIndicator(color: Cores.roxo),
+          const SizedBox(height: 10),
+          Text('Analisando as fotos e o ditado… pode continuar a vistoria.', style: miudo),
+        ];
+      case SituacaoIA.pronta:
+        final s = ped!.sugestao!;
+        filhos = [
+          if (s.observacao.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Icon(Icons.info_outline_rounded, color: Cores.ambar, size: 20),
+                const SizedBox(width: 8),
+                Expanded(child: Text(s.observacao, style: const TextStyle(fontWeight: FontWeight.w600))),
+              ]),
+            ),
+          _linhaSugestao('Descrição', s.descricao, _desc.text.trim() == s.descricao, () => _usar('descricao', s)),
+          _linhaSugestao('Onde', _onde(s.piso, s.parede, s.teto),
+              it.piso == s.piso && it.parede == s.parede && it.teto == s.teto, () => _usar('onde', s)),
+          _linhaSugestao('Recomendação', s.recomendacao, _rec.text.trim() == s.recomendacao,
+              () => _usar('recomendacao', s)),
+          if (s.criticidade.isNotEmpty)
+            _linhaSugestao('Criticidade', s.criticidade, it.criticidade == s.criticidade,
+                () => _usar('criticidade', s)),
+          if (s.prazo.isNotEmpty)
+            _linhaSugestao('Prazo', s.prazo, it.prazo == s.prazo, () => _usar('prazo', s)),
+          const SizedBox(height: 4),
+          Row(children: [
+            Expanded(
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Cores.roxo, minimumSize: const Size.fromHeight(48)),
+                onPressed: () => _usarTudo(s),
+                icon: const Icon(Icons.done_all_rounded),
+                label: const Text('Usar tudo'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+              onPressed: () => FilaIA.i.descartar(it.id),
+              child: const Text('Fechar'),
+            ),
+          ]),
+          TextButton.icon(
+            onPressed: _pedirIA,
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('Analisar de novo'),
+          ),
+        ];
+      default:
+        filhos = [
+          if (ped?.situacao == SituacaoIA.erro)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(ped!.erro ?? 'Erro na IA.', style: const TextStyle(color: Cores.vermelho)),
+            ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: Cores.roxo, minimumSize: const Size.fromHeight(50)),
+            onPressed: _pedirIA,
+            icon: const Icon(Icons.auto_awesome_rounded),
+            label: const Text('Sugerir com IA', style: TextStyle(fontSize: 15.5)),
+          ),
+          const SizedBox(height: 8),
+          Text(
+              'A IA lê as fotos e o ditado e sugere descrição, local, recomendação, criticidade e prazo. '
+              'Nada é preenchido sem você tocar em "Usar". Evite fotos com pessoas ou documentos.',
+              style: miudo),
+        ];
+    }
+    return _secao(Icons.auto_awesome_rounded, 'Inteligência artificial', filhos);
   }
 
   // ------------------------------------------------------------------ UI
@@ -269,6 +456,8 @@ class _ItemScreenState extends State<ItemScreen> {
             ),
         ]),
       ]),
+      const SizedBox(height: 12),
+      _painelIA(),
     ];
   }
 
@@ -484,4 +673,8 @@ class _FotoTela extends StatelessWidget {
           child: Center(child: Hero(tag: 'foto_${f.id}', child: Image.file(File(f.caminho)))),
         ),
       );
+}
+
+extension on String {
+  String ifEmpty(String alternativa) => isEmpty ? alternativa : this;
 }

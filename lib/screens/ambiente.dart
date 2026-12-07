@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../db.dart';
+import '../ia/fila.dart';
 import '../tema.dart';
 import '../widgets/comum.dart';
 import 'item.dart';
@@ -26,6 +27,11 @@ class _AmbienteScreenState extends State<AmbienteScreen> {
     super.initState();
     _carregar();
     Db.i.mudancasRemotas.addListener(_recarregar);
+    FilaIA.i.mudou.addListener(_redesenhar);
+  }
+
+  void _redesenhar() {
+    if (mounted) setState(() {});
   }
 
   void _recarregar() => _carregar();
@@ -33,6 +39,7 @@ class _AmbienteScreenState extends State<AmbienteScreen> {
   @override
   void dispose() {
     Db.i.mudancasRemotas.removeListener(_recarregar);
+    FilaIA.i.mudou.removeListener(_redesenhar);
     super.dispose();
   }
 
@@ -281,6 +288,12 @@ class _CartaoPatologia extends StatelessWidget {
                   if (it.prazo.isNotEmpty) Etiqueta(it.prazo, cs.onSurfaceVariant, icone: Icons.schedule_rounded),
                   if (it.incompleto)
                     Etiqueta('Falta: ${it.faltando.join(', ')}', Cores.ambar, icone: Icons.edit_note_rounded),
+                  ...switch (FilaIA.i.pedido(it.id)?.situacao) {
+                    SituacaoIA.naFila || SituacaoIA.analisando =>
+                      [const Etiqueta('Aguardando IA', Cores.roxo, icone: Icons.hourglass_top_rounded)],
+                    SituacaoIA.pronta => [const Etiqueta('Sugestão da IA', Cores.roxo, icone: Icons.auto_awesome_rounded)],
+                    _ => const <Widget>[],
+                  },
                 ]),
               ]),
             ),

@@ -708,6 +708,13 @@ class Db {
     ];
   }
 
+  /// Patologias completas mais recentes, usadas como exemplo de estilo para a IA.
+  Future<List<Map<String, Object?>>> exemplosEstilo({int limite = 6, int? excetoItem}) => _db.rawQuery('''
+      SELECT descricao, recomendacao, criticidade, prazo FROM itens
+      WHERE excluido = 0 AND id <> ? AND TRIM(descricao) <> '' AND TRIM(recomendacao) <> ''
+        AND criticidade <> '' AND TRIM(prazo) <> ''
+      ORDER BY atualizado_em DESC LIMIT ?''', [excetoItem ?? -1, limite]);
+
   // ---- utilitários ----
   Future<void> _apagarPasta(Directory d) async {
     try {
