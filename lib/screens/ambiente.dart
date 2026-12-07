@@ -25,6 +25,15 @@ class _AmbienteScreenState extends State<AmbienteScreen> {
   void initState() {
     super.initState();
     _carregar();
+    Db.i.mudancasRemotas.addListener(_recarregar);
+  }
+
+  void _recarregar() => _carregar();
+
+  @override
+  void dispose() {
+    Db.i.mudancasRemotas.removeListener(_recarregar);
+    super.dispose();
   }
 
   Future<void> _carregar() async {

@@ -3,12 +3,14 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'db.dart';
 import 'screens/obras.dart';
+import 'sync/sincronia.dart';
 import 'tema.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Db.i.abrir();
   runApp(const InspecaoApp());
+  Sincronia.i.iniciar();
 }
 
 class InspecaoApp extends StatelessWidget {

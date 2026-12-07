@@ -1,4 +1,4 @@
-name: Gerar APK
+name: Gerar APK e app Windows
 
 on:
   push:
@@ -44,10 +44,11 @@ jobs:
           if-no-files-found: ignore
 
       - name: Compilar APK
-        run: |
-          flutter build apk --release \
-            --build-name=1.0.${{ github.run_number }} \
-            --build-number=${{ github.run_number }}
+        run: >
+          flutter build apk --release
+          --build-name=1.0.${{ github.run_number }}
+          --build-number=${{ github.run_number }}
+          --dart-define=MS_CLIENT_ID=${{ vars.MS_CLIENT_ID }}
 
       - name: Assinar APK
         env:
@@ -70,6 +71,44 @@ jobs:
           body: |
             ${{ github.event.head_commit.message }}
 
-            Baixar no Fold: https://github.com/${{ github.repository }}/releases/latest/download/inspecao-predial.apk
+            Celular (Fold): https://github.com/${{ github.repository }}/releases/latest/download/inspecao-predial.apk
+            Notebook (Windows): https://github.com/${{ github.repository }}/releases/latest/download/inspecao-predial-windows.zip
           files: inspecao-predial.apk
           make_latest: true
+
+  windows:
+    needs: apk
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Gerar projeto Windows
+        run: |
+          flutter create --platforms=windows --org br.eng.fernandobacelar --project-name inspecao_predial .
+          python tool/patch_windows.py
+
+      - name: Compilar app Windows
+        run: >
+          flutter build windows --release
+          --build-name=1.0.${{ github.run_number }}
+          --build-number=${{ github.run_number }}
+          --dart-define=MS_CLIENT_ID=${{ vars.MS_CLIENT_ID }}
+
+      - name: Empacotar
+        shell: pwsh
+        run: |
+          $pasta = "build/windows/x64/runner/Release"
+          New-Item -ItemType Directory -Force "pacote/Inspecao Predial" | Out-Null
+          Copy-Item -Recurse "$pasta/*" "pacote/Inspecao Predial/"
+          Compress-Archive -Path "pacote/Inspecao Predial" -DestinationPath inspecao-predial-windows.zip
+
+      - name: Publicar no mesmo Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          files: inspecao-predial-windows.zip

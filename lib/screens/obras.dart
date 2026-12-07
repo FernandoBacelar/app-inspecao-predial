@@ -4,6 +4,7 @@ import '../db.dart';
 import '../tema.dart';
 import '../widgets/comum.dart';
 import 'areas.dart';
+import 'sincronia.dart';
 
 class ObrasScreen extends StatefulWidget {
   const ObrasScreen({super.key});
@@ -20,6 +21,15 @@ class _ObrasScreenState extends State<ObrasScreen> {
   void initState() {
     super.initState();
     _carregar();
+    Db.i.mudancasRemotas.addListener(_recarregar);
+  }
+
+  void _recarregar() => _carregar();
+
+  @override
+  void dispose() {
+    Db.i.mudancasRemotas.removeListener(_recarregar);
+    super.dispose();
   }
 
   Future<void> _carregar() async {
@@ -77,6 +87,7 @@ class _ObrasScreenState extends State<ObrasScreen> {
     return PaginaPainel(
       tituloBarra: 'Inspeção Predial',
       onRefresh: _carregar,
+      acoes: const [BotaoSincronia()],
       fab: FloatingActionButton.extended(
         onPressed: _nova,
         icon: const Icon(Icons.add_business_rounded),

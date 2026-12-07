@@ -29,6 +29,9 @@ class _ItemScreenState extends State<ItemScreen> {
   bool _excluido = false;
   final _picker = ImagePicker();
 
+  /// No notebook (Windows) não há câmera: as fotos vêm de arquivos.
+  static final _semCamera = Platform.isWindows;
+
   @override
   void initState() {
     super.initState();
@@ -45,7 +48,7 @@ class _ItemScreenState extends State<ItemScreen> {
       _it = it;
       _amb = amb;
     });
-    if (widget.novo && it.fotos.isEmpty) {
+    if (widget.novo && it.fotos.isEmpty && !_semCamera) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _foto(ImageSource.camera));
     }
   }
@@ -152,7 +155,7 @@ class _ItemScreenState extends State<ItemScreen> {
               borderRadius: BorderRadius.circular(22),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
-                onTap: () => _foto(ImageSource.camera),
+                onTap: () => _foto(_semCamera ? ImageSource.gallery : ImageSource.camera),
                 onLongPress: () => _foto(ImageSource.gallery),
                 child: SizedBox(
                   width: 130,
@@ -161,12 +164,14 @@ class _ItemScreenState extends State<ItemScreen> {
                       width: 56,
                       height: 56,
                       decoration: const BoxDecoration(color: Cores.ambar, shape: BoxShape.circle),
-                      child: const Icon(Icons.photo_camera_rounded, size: 30, color: Color(0xFF2B1A00)),
+                      child: Icon(_semCamera ? Icons.add_photo_alternate_rounded : Icons.photo_camera_rounded,
+                          size: 30, color: const Color(0xFF2B1A00)),
                     ),
                     const SizedBox(height: 10),
-                    Text(it.fotos.isEmpty ? 'Tirar foto' : 'Outra foto',
+                    Text(_semCamera ? 'Adicionar foto' : (it.fotos.isEmpty ? 'Tirar foto' : 'Outra foto'),
                         style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-                    const Text('segure: galeria', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                    Text(_semCamera ? 'de um arquivo' : 'segure: galeria',
+                        style: const TextStyle(color: Colors.white60, fontSize: 11)),
                   ]),
                 ),
               ),
@@ -237,8 +242,10 @@ class _ItemScreenState extends State<ItemScreen> {
           textCapitalization: TextCapitalization.sentences,
           decoration: const InputDecoration(hintText: 'Dite ou digite o que foi encontrado…'),
         ),
-        const SizedBox(height: 10),
-        BotaoDitado(controller: _desc, onChanged: _mudou, grande: true),
+        if (Ditado.disponivel) ...[
+          const SizedBox(height: 10),
+          BotaoDitado(controller: _desc, onChanged: _mudou, grande: true),
+        ],
       ]),
       const SizedBox(height: 12),
       _secao(Icons.view_in_ar_outlined, 'Onde', [
@@ -301,8 +308,10 @@ class _ItemScreenState extends State<ItemScreen> {
               decoration: const InputDecoration(hintText: 'Recomenda-se…'),
             ),
           ),
-          const SizedBox(width: 8),
-          BotaoDitado(controller: _rec, onChanged: _mudou),
+          if (Ditado.disponivel) ...[
+            const SizedBox(width: 8),
+            BotaoDitado(controller: _rec, onChanged: _mudou),
+          ],
         ]),
       ], extra: _opcional()),
       const SizedBox(height: 12),

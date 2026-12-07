@@ -1,8 +1,12 @@
 import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart' show sqfliteFfiInit, databaseFactoryFfi;
 
 // ---------------------------------------------------------------------------
 // Modelos
@@ -184,7 +188,22 @@ class Resumo {
 
 // ---------------------------------------------------------------------------
 // Banco local (SQLite) + pasta de fotos
+//
+// Versão 2: cada registro tem um "uuid" (identidade comum entre celular e
+// notebook), "atualizado_em" (para saber qual alteração é a mais recente) e
+// "excluido" (exclusão marcada, para que ela também chegue ao outro aparelho).
 // ---------------------------------------------------------------------------
+
+String novoUuid() {
+  final r = Random.secure();
+  final b = List<int>.generate(16, (_) => r.nextInt(256));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+  return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
+}
+
+const _tabelas = ['obras', 'areas', 'ambientes', 'itens', 'fotos'];
 
 class Db {
   Db._();
@@ -195,149 +214,224 @@ class Db {
 
   Directory get base => _base;
 
+  /// Aumenta a cada alteração feita neste aparelho (dispara a sincronia).
+  final ValueNotifier<int> mudancasLocais = ValueNotifier(0);
+
+  /// Aumenta quando a sincronia traz alterações do outro aparelho (telas recarregam).
+  final ValueNotifier<int> mudancasRemotas = ValueNotifier(0);
+
+  void _mudou() => mudancasLocais.value++;
+
   Future<void> abrir() async {
-    _base = await getApplicationDocumentsDirectory();
+    if (Platform.isWindows || Platform.isLinux) {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+      final docs = await getApplicationDocumentsDirectory();
+      _base = Directory(p.join(docs.path, 'Inspecao Predial'));
+      await _base.create(recursive: true);
+    } else {
+      _base = await getApplicationDocumentsDirectory();
+    }
     _db = await openDatabase(
       p.join(_base.path, 'inspecao.db'),
-      version: 1,
+      version: 2,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, v) async {
-        await db.execute('''
-          CREATE TABLE obras(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            nome TEXT NOT NULL,
-            criado_em INTEGER NOT NULL)''');
-        await db.execute('''
-          CREATE TABLE areas(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            obra_id INTEGER NOT NULL REFERENCES obras(id) ON DELETE CASCADE,
-            nome TEXT NOT NULL,
-            data INTEGER NOT NULL,
-            criado_em INTEGER NOT NULL)''');
-        await db.execute('''
-          CREATE TABLE ambientes(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            area_id INTEGER NOT NULL REFERENCES areas(id) ON DELETE CASCADE,
-            nome TEXT NOT NULL,
-            sem_patologias INTEGER NOT NULL DEFAULT 0,
-            criado_em INTEGER NOT NULL)''');
-        await db.execute('''
-          CREATE TABLE itens(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            ambiente_id INTEGER NOT NULL REFERENCES ambientes(id) ON DELETE CASCADE,
-            descricao TEXT NOT NULL DEFAULT '',
-            piso INTEGER NOT NULL DEFAULT 0,
-            parede INTEGER NOT NULL DEFAULT 0,
-            teto INTEGER NOT NULL DEFAULT 0,
-            recomendacao TEXT NOT NULL DEFAULT '',
-            criticidade TEXT NOT NULL DEFAULT '',
-            prazo TEXT NOT NULL DEFAULT '',
-            criado_em INTEGER NOT NULL)''');
-        await db.execute('''
-          CREATE TABLE fotos(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            item_id INTEGER NOT NULL REFERENCES itens(id) ON DELETE CASCADE,
-            obra_id INTEGER NOT NULL,
-            numero INTEGER NOT NULL,
-            caminho TEXT NOT NULL,
-            criado_em INTEGER NOT NULL)''');
+        await _criarV1(db);
+        await _migrarV2(db);
+      },
+      onUpgrade: (db, antiga, nova) async {
+        if (antiga < 2) await _migrarV2(db);
       },
     );
   }
 
+  Future<void> _criarV1(Database db) async {
+    await db.execute('''
+      CREATE TABLE obras(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nome TEXT NOT NULL,
+        criado_em INTEGER NOT NULL)''');
+    await db.execute('''
+      CREATE TABLE areas(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        obra_id INTEGER NOT NULL REFERENCES obras(id) ON DELETE CASCADE,
+        nome TEXT NOT NULL,
+        data INTEGER NOT NULL,
+        criado_em INTEGER NOT NULL)''');
+    await db.execute('''
+      CREATE TABLE ambientes(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        area_id INTEGER NOT NULL REFERENCES areas(id) ON DELETE CASCADE,
+        nome TEXT NOT NULL,
+        sem_patologias INTEGER NOT NULL DEFAULT 0,
+        criado_em INTEGER NOT NULL)''');
+    await db.execute('''
+      CREATE TABLE itens(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ambiente_id INTEGER NOT NULL REFERENCES ambientes(id) ON DELETE CASCADE,
+        descricao TEXT NOT NULL DEFAULT '',
+        piso INTEGER NOT NULL DEFAULT 0,
+        parede INTEGER NOT NULL DEFAULT 0,
+        teto INTEGER NOT NULL DEFAULT 0,
+        recomendacao TEXT NOT NULL DEFAULT '',
+        criticidade TEXT NOT NULL DEFAULT '',
+        prazo TEXT NOT NULL DEFAULT '',
+        criado_em INTEGER NOT NULL)''');
+    await db.execute('''
+      CREATE TABLE fotos(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        item_id INTEGER NOT NULL REFERENCES itens(id) ON DELETE CASCADE,
+        obra_id INTEGER NOT NULL,
+        numero INTEGER NOT NULL,
+        caminho TEXT NOT NULL,
+        criado_em INTEGER NOT NULL)''');
+  }
+
+  /// Acrescenta uuid / atualizado_em / excluido e preenche os registros existentes.
+  Future<void> _migrarV2(Database db) async {
+    for (final t in _tabelas) {
+      await db.execute('ALTER TABLE $t ADD COLUMN uuid TEXT');
+      await db.execute('ALTER TABLE $t ADD COLUMN atualizado_em INTEGER NOT NULL DEFAULT 0');
+      await db.execute('ALTER TABLE $t ADD COLUMN excluido INTEGER NOT NULL DEFAULT 0');
+      final linhas = await db.query(t, columns: ['id', 'criado_em']);
+      for (final l in linhas) {
+        await db.update(t, {'uuid': novoUuid(), 'atualizado_em': l['criado_em']},
+            where: 'id=?', whereArgs: [l['id']]);
+      }
+      await db.execute('CREATE UNIQUE INDEX idx_${t}_uuid ON $t(uuid)');
+    }
+  }
+
   int get _agora => DateTime.now().millisecondsSinceEpoch;
+
+  /// Campos comuns de um registro novo.
+  Map<String, Object?> _novo() {
+    final t = _agora;
+    return {'uuid': novoUuid(), 'criado_em': t, 'atualizado_em': t, 'excluido': 0};
+  }
 
   // ---- Obras ----
   Future<List<Obra>> obras() async =>
-      (await _db.query('obras', orderBy: 'criado_em DESC')).map(Obra.fromMap).toList();
+      (await _db.query('obras', where: 'excluido=0', orderBy: 'criado_em DESC')).map(Obra.fromMap).toList();
 
   Future<Obra> obra(int id) async =>
       Obra.fromMap((await _db.query('obras', where: 'id=?', whereArgs: [id])).first);
 
-  Future<int> criarObra(String nome) =>
-      _db.insert('obras', {'nome': nome, 'criado_em': _agora});
+  Future<int> criarObra(String nome) async {
+    final id = await _db.insert('obras', {..._novo(), 'nome': nome});
+    _mudou();
+    return id;
+  }
 
-  Future<void> renomearObra(int id, String nome) =>
-      _db.update('obras', {'nome': nome}, where: 'id=?', whereArgs: [id]);
+  Future<void> renomearObra(int id, String nome) async {
+    await _db.update('obras', {'nome': nome, 'atualizado_em': _agora}, where: 'id=?', whereArgs: [id]);
+    _mudou();
+  }
 
   Future<void> excluirObra(int id) async {
-    await _db.delete('obras', where: 'id=?', whereArgs: [id]);
+    await _excluirEmCascata(
+      fotos: 'obra_id = ?',
+      itens: 'ambiente_id IN (SELECT am.id FROM ambientes am JOIN areas ar ON ar.id = am.area_id WHERE ar.obra_id = ?)',
+      ambientes: 'area_id IN (SELECT id FROM areas WHERE obra_id = ?)',
+      areas: 'obra_id = ?',
+      obras: 'id = ?',
+      arg: id,
+    );
     await _apagarPasta(pastaObra(id));
   }
 
   // ---- Áreas ----
   Future<List<Area>> areas(int obraId) async => (await _db.query('areas',
-          where: 'obra_id=?', whereArgs: [obraId], orderBy: 'criado_em ASC'))
+          where: 'obra_id=? AND excluido=0', whereArgs: [obraId], orderBy: 'criado_em ASC'))
       .map(Area.fromMap)
       .toList();
 
   Future<Area> area(int id) async =>
       Area.fromMap((await _db.query('areas', where: 'id=?', whereArgs: [id])).first);
 
-  Future<int> criarArea(int obraId, String nome) => _db.insert('areas',
-      {'obra_id': obraId, 'nome': nome, 'data': _agora, 'criado_em': _agora});
+  Future<int> criarArea(int obraId, String nome) async {
+    final n = _novo();
+    final id = await _db.insert('areas', {...n, 'obra_id': obraId, 'nome': nome, 'data': n['criado_em']});
+    _mudou();
+    return id;
+  }
 
-  Future<void> atualizarArea(int id, {String? nome, DateTime? data}) => _db.update(
-      'areas',
-      {
-        if (nome != null) 'nome': nome,
-        if (data != null) 'data': data.millisecondsSinceEpoch,
-      },
-      where: 'id=?',
-      whereArgs: [id]);
+  Future<void> atualizarArea(int id, {String? nome, DateTime? data}) async {
+    await _db.update(
+        'areas',
+        {
+          if (nome != null) 'nome': nome,
+          if (data != null) 'data': data.millisecondsSinceEpoch,
+          'atualizado_em': _agora,
+        },
+        where: 'id=?',
+        whereArgs: [id]);
+    _mudou();
+  }
 
   Future<void> excluirArea(Area a) async {
-    await _db.delete('areas', where: 'id=?', whereArgs: [a.id]);
-    await _apagarPasta(Directory(p.join(pastaObra(a.obraId).path, 'area_${a.id}')));
+    await _excluirEmCascata(
+      fotos: 'item_id IN (SELECT i.id FROM itens i JOIN ambientes am ON am.id = i.ambiente_id WHERE am.area_id = ?)',
+      itens: 'ambiente_id IN (SELECT id FROM ambientes WHERE area_id = ?)',
+      ambientes: 'area_id = ?',
+      areas: 'id = ?',
+      arg: a.id,
+    );
   }
 
   // ---- Ambientes ----
   Future<List<Ambiente>> ambientes(int areaId) async {
     final rows = await _db.rawQuery('''
       SELECT a.*,
-        (SELECT COUNT(*) FROM itens i WHERE i.ambiente_id = a.id) AS qtd_itens,
-        (SELECT COUNT(*) FROM itens i WHERE i.ambiente_id = a.id AND
-           (TRIM(i.recomendacao) = '' OR i.criticidade = '' OR TRIM(i.prazo) = '')) AS qtd_incompletos
-      FROM ambientes a WHERE a.area_id = ? ORDER BY a.criado_em ASC''', [areaId]);
+        (SELECT COUNT(*) FROM itens i WHERE i.ambiente_id = a.id AND i.excluido = 0) AS qtd_itens,
+        (SELECT COUNT(*) FROM itens i WHERE i.ambiente_id = a.id AND i.excluido = 0 AND $_incompleto) AS qtd_incompletos
+      FROM ambientes a WHERE a.area_id = ? AND a.excluido = 0 ORDER BY a.criado_em ASC''', [areaId]);
     return rows.map(Ambiente.fromMap).toList();
   }
 
   Future<Ambiente> ambiente(int id) async =>
       Ambiente.fromMap((await _db.query('ambientes', where: 'id=?', whereArgs: [id])).first);
 
-  Future<int> criarAmbiente(int areaId, String nome) => _db.insert(
-      'ambientes', {'area_id': areaId, 'nome': nome, 'sem_patologias': 0, 'criado_em': _agora});
+  Future<int> criarAmbiente(int areaId, String nome) async {
+    final id = await _db.insert('ambientes', {..._novo(), 'area_id': areaId, 'nome': nome, 'sem_patologias': 0});
+    _mudou();
+    return id;
+  }
 
-  Future<void> atualizarAmbiente(int id, {String? nome, bool? semPatologias}) => _db.update(
-      'ambientes',
-      {
-        if (nome != null) 'nome': nome,
-        if (semPatologias != null) 'sem_patologias': semPatologias ? 1 : 0,
-      },
-      where: 'id=?',
-      whereArgs: [id]);
+  Future<void> atualizarAmbiente(int id, {String? nome, bool? semPatologias}) async {
+    await _db.update(
+        'ambientes',
+        {
+          if (nome != null) 'nome': nome,
+          if (semPatologias != null) 'sem_patologias': semPatologias ? 1 : 0,
+          'atualizado_em': _agora,
+        },
+        where: 'id=?',
+        whereArgs: [id]);
+    _mudou();
+  }
 
   Future<void> excluirAmbiente(int id) async {
-    final fotos = await _db.rawQuery(
-        'SELECT f.caminho FROM fotos f JOIN itens i ON i.id = f.item_id WHERE i.ambiente_id = ?',
-        [id]);
-    await _db.delete('ambientes', where: 'id=?', whereArgs: [id]);
-    for (final f in fotos) {
-      await _apagarArquivo(f['caminho'] as String);
-    }
+    await _excluirEmCascata(
+      fotos: 'item_id IN (SELECT id FROM itens WHERE ambiente_id = ?)',
+      itens: 'ambiente_id = ?',
+      ambientes: 'id = ?',
+      arg: id,
+    );
   }
 
   /// Nomes já usados (para sugerir ao criar), mais usados primeiro.
   Future<List<String>> nomesUsados(String tabela) async {
     final rows = await _db.rawQuery(
-        'SELECT nome, COUNT(*) c FROM $tabela GROUP BY nome ORDER BY c DESC, nome LIMIT 40');
+        'SELECT nome, COUNT(*) c FROM $tabela WHERE excluido = 0 GROUP BY nome ORDER BY c DESC, nome LIMIT 40');
     return rows.map((r) => r['nome'] as String).toList();
   }
 
   // ---- Itens (patologias) ----
   Future<List<Item>> itens(int ambienteId) async {
     final rows = await _db.query('itens',
-        where: 'ambiente_id=?', whereArgs: [ambienteId], orderBy: 'criado_em ASC');
+        where: 'ambiente_id=? AND excluido=0', whereArgs: [ambienteId], orderBy: 'criado_em ASC');
     final itens = rows.map(Item.fromMap).toList();
     for (final it in itens) {
       it.fotos = await fotos(it.id);
@@ -352,41 +446,49 @@ class Db {
   }
 
   Future<int> criarItem(int ambienteId) async {
-    final id = await _db.insert('itens', {'ambiente_id': ambienteId, 'criado_em': _agora});
+    final id = await _db.insert('itens', {..._novo(), 'ambiente_id': ambienteId});
     // Se havia patologia, não faz sentido continuar "sem patologias"
-    await atualizarAmbiente(ambienteId, semPatologias: false);
+    final amb = await ambiente(ambienteId);
+    if (amb.semPatologias) await atualizarAmbiente(ambienteId, semPatologias: false);
+    // (não chama _mudou: item vazio só é sincronizado quando receber conteúdo)
     return id;
   }
 
-  Future<void> salvarItem(Item it) => _db.update(
-      'itens',
-      {
-        'descricao': it.descricao,
-        'piso': it.piso ? 1 : 0,
-        'parede': it.parede ? 1 : 0,
-        'teto': it.teto ? 1 : 0,
-        'recomendacao': it.recomendacao,
-        'criticidade': it.criticidade,
-        'prazo': it.prazo,
-      },
-      where: 'id=?',
-      whereArgs: [it.id]);
+  Future<void> salvarItem(Item it) async {
+    await _db.update(
+        'itens',
+        {
+          'descricao': it.descricao,
+          'piso': it.piso ? 1 : 0,
+          'parede': it.parede ? 1 : 0,
+          'teto': it.teto ? 1 : 0,
+          'recomendacao': it.recomendacao,
+          'criticidade': it.criticidade,
+          'prazo': it.prazo,
+          'atualizado_em': _agora,
+        },
+        where: 'id=?',
+        whereArgs: [it.id]);
+    _mudou();
+  }
 
   Future<void> excluirItem(int id) async {
-    final fs = await fotos(id);
-    await _db.delete('itens', where: 'id=?', whereArgs: [id]);
-    for (final f in fs) {
-      await _apagarArquivo(f.caminho);
-    }
+    await _excluirEmCascata(fotos: 'item_id = ?', itens: 'id = ?', arg: id);
   }
 
   // ---- Fotos ----
   Future<List<Foto>> fotos(int itemId) async => (await _db.query('fotos',
-          where: 'item_id=?', whereArgs: [itemId], orderBy: 'numero ASC'))
+          where: 'item_id=? AND excluido=0', whereArgs: [itemId], orderBy: 'numero ASC'))
       .map(Foto.fromMap)
       .toList();
 
   Directory pastaObra(int obraId) => Directory(p.join(_base.path, 'fotos', 'obra_$obraId'));
+
+  /// Fotos recebidas de outro aparelho ficam aqui, pelo uuid.
+  String caminhoSync(String uuid) => p.join(_base.path, 'fotos', 'sync', '$uuid.jpg');
+
+  Future<int> _proximoNumero(DatabaseExecutor x, int obraId) async =>
+      (Sqflite.firstIntValue(await x.rawQuery('SELECT MAX(numero) FROM fotos WHERE obra_id = ?', [obraId])) ?? 0) + 1;
 
   /// Copia a foto tirada para a pasta do app (obra/área/ambiente) e numera.
   Future<Foto> adicionarFoto(int itemId, File origem) async {
@@ -395,35 +497,62 @@ class Db {
       FROM itens i JOIN ambientes am ON am.id = i.ambiente_id
       JOIN areas ar ON ar.id = am.area_id WHERE i.id = ?''', [itemId])).first;
     final obraId = r['obra'] as int;
-
-    final numero = await _db.transaction((txn) async {
-      final mx = Sqflite.firstIntValue(
-              await txn.rawQuery('SELECT MAX(numero) FROM fotos WHERE obra_id = ?', [obraId])) ??
-          0;
-      return mx + 1;
-    });
+    final numero = await _proximoNumero(_db, obraId);
 
     final pasta = Directory(p.join(pastaObra(obraId).path, 'area_${r['area']}', 'amb_${r['amb']}'));
     await pasta.create(recursive: true);
     final destino = p.join(pasta.path, 'FOTO_${numero.toString().padLeft(4, '0')}.jpg');
     await origem.copy(destino);
-    try {
-      await origem.delete();
-    } catch (_) {}
+    if (!Platform.isWindows) {
+      try {
+        await origem.delete(); // cópia temporária da câmera
+      } catch (_) {}
+    }
 
+    final n = _novo();
     final id = await _db.insert('fotos', {
+      ...n,
       'item_id': itemId,
       'obra_id': obraId,
       'numero': numero,
       'caminho': destino,
-      'criado_em': _agora,
     });
+    // o item passa a ter conteúdo: marca como alterado para sincronizar
+    await _db.update('itens', {'atualizado_em': _agora}, where: 'id=?', whereArgs: [itemId]);
+    _mudou();
     return Foto(id: id, itemId: itemId, numero: numero, caminho: destino, criadoEm: DateTime.now());
   }
 
   Future<void> excluirFoto(Foto f) async {
-    await _db.delete('fotos', where: 'id=?', whereArgs: [f.id]);
-    await _apagarArquivo(f.caminho);
+    await _excluirEmCascata(fotos: 'id = ?', arg: f.id);
+  }
+
+  // ---- Exclusão marcada (propaga para o outro aparelho) ----
+  Future<void> _excluirEmCascata({
+    String? fotos,
+    String? itens,
+    String? ambientes,
+    String? areas,
+    String? obras,
+    required int arg,
+  }) async {
+    final t = _agora;
+    final arquivos = <String>[];
+    await _db.transaction((x) async {
+      if (fotos != null) {
+        final fs = await x.rawQuery('SELECT caminho FROM fotos WHERE excluido = 0 AND $fotos', [arg]);
+        arquivos.addAll(fs.map((r) => r['caminho'] as String));
+        await x.rawUpdate('UPDATE fotos SET excluido = 1, atualizado_em = ? WHERE excluido = 0 AND $fotos', [t, arg]);
+      }
+      for (final (tabela, onde) in [('itens', itens), ('ambientes', ambientes), ('areas', areas), ('obras', obras)]) {
+        if (onde == null) continue;
+        await x.rawUpdate('UPDATE $tabela SET excluido = 1, atualizado_em = ? WHERE excluido = 0 AND $onde', [t, arg]);
+      }
+    });
+    for (final c in arquivos) {
+      await _apagarArquivo(c);
+    }
+    _mudou();
   }
 
   // ---- Resumos (para os painéis) ----
@@ -433,33 +562,150 @@ class Db {
 
   /// Resumo de cada obra, pela chave obra_id.
   Future<Map<int, Resumo>> resumoObras() async {
+    const amb = 'ambientes am JOIN areas ar ON ar.id = am.area_id';
+    const it = 'itens i JOIN ambientes am ON am.id = i.ambiente_id JOIN areas ar ON ar.id = am.area_id';
+    const vivo = 'ar.excluido = 0 AND am.excluido = 0';
     final rows = await _db.rawQuery('''
       SELECT o.id AS chave,
-        (SELECT COUNT(*) FROM areas ar WHERE ar.obra_id = o.id) AS areas,
-        (SELECT COUNT(*) FROM ambientes am JOIN areas ar ON ar.id = am.area_id WHERE ar.obra_id = o.id) AS ambientes,
-        (SELECT COUNT(*) FROM ambientes am JOIN areas ar ON ar.id = am.area_id WHERE ar.obra_id = o.id
-           AND (am.sem_patologias = 1 OR EXISTS(SELECT 1 FROM itens i WHERE i.ambiente_id = am.id))) AS inspecionados,
-        (SELECT COUNT(*) FROM itens i JOIN ambientes am ON am.id = i.ambiente_id JOIN areas ar ON ar.id = am.area_id WHERE ar.obra_id = o.id) AS itens,
-        (SELECT COUNT(*) FROM itens i JOIN ambientes am ON am.id = i.ambiente_id JOIN areas ar ON ar.id = am.area_id WHERE ar.obra_id = o.id AND $_incompleto) AS incompletos,
-        (SELECT COUNT(*) FROM itens i JOIN ambientes am ON am.id = i.ambiente_id JOIN areas ar ON ar.id = am.area_id WHERE ar.obra_id = o.id AND i.criticidade = 'Crítica') AS criticas,
-        (SELECT COUNT(*) FROM fotos f WHERE f.obra_id = o.id) AS fotos
-      FROM obras o''');
+        (SELECT COUNT(*) FROM areas ar WHERE ar.obra_id = o.id AND ar.excluido = 0) AS areas,
+        (SELECT COUNT(*) FROM $amb WHERE ar.obra_id = o.id AND $vivo) AS ambientes,
+        (SELECT COUNT(*) FROM $amb WHERE ar.obra_id = o.id AND $vivo
+           AND (am.sem_patologias = 1 OR EXISTS(SELECT 1 FROM itens i WHERE i.ambiente_id = am.id AND i.excluido = 0))) AS inspecionados,
+        (SELECT COUNT(*) FROM $it WHERE ar.obra_id = o.id AND $vivo AND i.excluido = 0) AS itens,
+        (SELECT COUNT(*) FROM $it WHERE ar.obra_id = o.id AND $vivo AND i.excluido = 0 AND $_incompleto) AS incompletos,
+        (SELECT COUNT(*) FROM $it WHERE ar.obra_id = o.id AND $vivo AND i.excluido = 0 AND i.criticidade = 'Crítica') AS criticas,
+        (SELECT COUNT(*) FROM fotos f WHERE f.obra_id = o.id AND f.excluido = 0) AS fotos
+      FROM obras o WHERE o.excluido = 0''');
     return {for (final r in rows) r['chave'] as int: Resumo.fromMap(r)};
   }
 
   /// Resumo de cada área de uma obra, pela chave area_id.
   Future<Map<int, Resumo>> resumoAreas(int obraId) async {
+    const it = 'itens i JOIN ambientes am ON am.id = i.ambiente_id';
+    const vivo = 'am.excluido = 0 AND i.excluido = 0';
     final rows = await _db.rawQuery('''
       SELECT ar.id AS chave, 1 AS areas,
-        (SELECT COUNT(*) FROM ambientes am WHERE am.area_id = ar.id) AS ambientes,
-        (SELECT COUNT(*) FROM ambientes am WHERE am.area_id = ar.id
-           AND (am.sem_patologias = 1 OR EXISTS(SELECT 1 FROM itens i WHERE i.ambiente_id = am.id))) AS inspecionados,
-        (SELECT COUNT(*) FROM itens i JOIN ambientes am ON am.id = i.ambiente_id WHERE am.area_id = ar.id) AS itens,
-        (SELECT COUNT(*) FROM itens i JOIN ambientes am ON am.id = i.ambiente_id WHERE am.area_id = ar.id AND $_incompleto) AS incompletos,
-        (SELECT COUNT(*) FROM itens i JOIN ambientes am ON am.id = i.ambiente_id WHERE am.area_id = ar.id AND i.criticidade = 'Crítica') AS criticas,
-        (SELECT COUNT(*) FROM fotos f JOIN itens i ON i.id = f.item_id JOIN ambientes am ON am.id = i.ambiente_id WHERE am.area_id = ar.id) AS fotos
-      FROM areas ar WHERE ar.obra_id = ?''', [obraId]);
+        (SELECT COUNT(*) FROM ambientes am WHERE am.area_id = ar.id AND am.excluido = 0) AS ambientes,
+        (SELECT COUNT(*) FROM ambientes am WHERE am.area_id = ar.id AND am.excluido = 0
+           AND (am.sem_patologias = 1 OR EXISTS(SELECT 1 FROM itens i WHERE i.ambiente_id = am.id AND i.excluido = 0))) AS inspecionados,
+        (SELECT COUNT(*) FROM $it WHERE am.area_id = ar.id AND $vivo) AS itens,
+        (SELECT COUNT(*) FROM $it WHERE am.area_id = ar.id AND $vivo AND $_incompleto) AS incompletos,
+        (SELECT COUNT(*) FROM $it WHERE am.area_id = ar.id AND $vivo AND i.criticidade = 'Crítica') AS criticas,
+        (SELECT COUNT(*) FROM fotos f JOIN $it ON i.id = f.item_id WHERE am.area_id = ar.id AND $vivo AND f.excluido = 0) AS fotos
+      FROM areas ar WHERE ar.obra_id = ? AND ar.excluido = 0''', [obraId]);
     return {for (final r in rows) r['chave'] as int: Resumo.fromMap(r)};
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sincronia: exportar / importar todos os dados (pelos uuids)
+  // ---------------------------------------------------------------------------
+
+  /// Todos os registros (inclusive excluídos), com o pai indicado pelo uuid.
+  Future<Map<String, Object?>> exportar() async {
+    Future<List<Map<String, Object?>>> q(String sql) async => (await _db.rawQuery(sql)).toList();
+    return {
+      'versao': 2,
+      'obras': await q('SELECT uuid, nome, criado_em, atualizado_em, excluido FROM obras ORDER BY uuid'),
+      'areas': await q('''SELECT a.uuid, o.uuid AS pai, a.nome, a.data, a.criado_em, a.atualizado_em, a.excluido
+          FROM areas a JOIN obras o ON o.id = a.obra_id ORDER BY a.uuid'''),
+      'ambientes': await q('''SELECT a.uuid, p.uuid AS pai, a.nome, a.sem_patologias, a.criado_em, a.atualizado_em, a.excluido
+          FROM ambientes a JOIN areas p ON p.id = a.area_id ORDER BY a.uuid'''),
+      // itens vazios (recém-criados, sem nada) não vão para a nuvem
+      'itens': await q('''SELECT i.uuid, p.uuid AS pai, i.descricao, i.piso, i.parede, i.teto, i.recomendacao,
+            i.criticidade, i.prazo, i.criado_em, i.atualizado_em, i.excluido
+          FROM itens i JOIN ambientes p ON p.id = i.ambiente_id
+          WHERE NOT (i.excluido = 0 AND TRIM(i.descricao) = '' AND TRIM(i.recomendacao) = ''
+            AND NOT EXISTS(SELECT 1 FROM fotos f WHERE f.item_id = i.id AND f.excluido = 0))
+          ORDER BY i.uuid'''),
+      'fotos': await q('''SELECT f.uuid, p.uuid AS pai, f.numero, f.criado_em, f.atualizado_em, f.excluido
+          FROM fotos f JOIN itens p ON p.id = f.item_id ORDER BY f.uuid'''),
+    };
+  }
+
+  /// Junta os dados vindos da nuvem: para cada registro vale a versão mais recente.
+  /// Retorna quantos registros mudaram neste aparelho.
+  Future<int> importar(Map<String, dynamic> remoto) async {
+    var mudou = 0;
+    final apagar = <String>[];
+    await _db.transaction((x) async {
+      Future<int?> idPorUuid(String tabela, String? uuid) async {
+        if (uuid == null) return null;
+        final r = await x.query(tabela, columns: ['id'], where: 'uuid=?', whereArgs: [uuid]);
+        return r.isEmpty ? null : r.first['id'] as int;
+      }
+
+      Future<void> mesclar(String tabela, String? tabelaPai, String? colunaPai, List<String> campos,
+          {Future<Map<String, Object?>> Function(Map<String, dynamic> r, int paiId)? extrasNovo}) async {
+        for (final r in (remoto[tabela] as List? ?? const []).cast<Map<String, dynamic>>()) {
+          final uuid = r['uuid'] as String;
+          final local = await x.query(tabela, columns: ['id', 'atualizado_em', 'excluido', if (tabela == 'fotos') 'caminho'],
+              where: 'uuid=?', whereArgs: [uuid]);
+          int? paiId;
+          if (tabelaPai != null) {
+            paiId = await idPorUuid(tabelaPai, r['pai'] as String?);
+            if (paiId == null) continue; // pai desconhecido: ignora
+          }
+          final dados = <String, Object?>{
+            for (final c in campos) c: r[c],
+            'atualizado_em': r['atualizado_em'],
+            'excluido': r['excluido'],
+            if (colunaPai != null) colunaPai: paiId,
+          };
+          if (local.isEmpty) {
+            final extras = extrasNovo == null ? const <String, Object?>{} : await extrasNovo(r, paiId!);
+            await x.insert(tabela, {...dados, ...extras, 'uuid': uuid, 'criado_em': r['criado_em']});
+            mudou++;
+          } else if ((r['atualizado_em'] as int) > (local.first['atualizado_em'] as int)) {
+            await x.update(tabela, dados, where: 'id=?', whereArgs: [local.first['id']]);
+            if (tabela == 'fotos' && r['excluido'] == 1 && local.first['excluido'] == 0) {
+              apagar.add(local.first['caminho'] as String);
+            }
+            mudou++;
+          }
+        }
+      }
+
+      await mesclar('obras', null, null, ['nome']);
+      await mesclar('areas', 'obras', 'obra_id', ['nome', 'data']);
+      await mesclar('ambientes', 'areas', 'area_id', ['nome', 'sem_patologias']);
+      await mesclar('itens', 'ambientes', 'ambiente_id',
+          ['descricao', 'piso', 'parede', 'teto', 'recomendacao', 'criticidade', 'prazo']);
+      await mesclar('fotos', 'itens', 'item_id', ['numero'], extrasNovo: (r, itemId) async {
+        final o = await x.rawQuery('''SELECT ar.obra_id FROM itens i JOIN ambientes am ON am.id = i.ambiente_id
+            JOIN areas ar ON ar.id = am.area_id WHERE i.id = ?''', [itemId]);
+        return {'obra_id': o.first['obra_id'], 'caminho': caminhoSync(r['uuid'] as String)};
+      });
+    });
+    for (final c in apagar) {
+      await _apagarArquivo(c);
+    }
+    if (mudou > 0) mudancasRemotas.value++;
+    return mudou;
+  }
+
+  /// Se celular e notebook deram o mesmo número a fotos diferentes da mesma
+  /// obra, renumera as mais novas (o número é o "ARQUIVO" do relatório).
+  Future<int> corrigirNumeracao() async {
+    final dup = await _db.rawQuery('''
+      SELECT f.id, f.obra_id FROM fotos f
+      WHERE f.excluido = 0 AND EXISTS(
+        SELECT 1 FROM fotos g WHERE g.obra_id = f.obra_id AND g.numero = f.numero AND g.excluido = 0
+          AND (g.criado_em < f.criado_em OR (g.criado_em = f.criado_em AND g.uuid < f.uuid)))''');
+    for (final d in dup) {
+      final n = await _proximoNumero(_db, d['obra_id'] as int);
+      await _db.update('fotos', {'numero': n, 'atualizado_em': _agora}, where: 'id=?', whereArgs: [d['id']]);
+    }
+    if (dup.isNotEmpty) mudancasRemotas.value++;
+    return dup.length;
+  }
+
+  /// Fotos para enviar/baixar: uuid, caminho local e se foi excluída.
+  Future<List<({String uuid, String caminho, bool excluido})>> fotosParaSync() async {
+    final r = await _db.query('fotos', columns: ['uuid', 'caminho', 'excluido']);
+    return [
+      for (final x in r)
+        (uuid: x['uuid'] as String, caminho: x['caminho'] as String, excluido: x['excluido'] == 1),
+    ];
   }
 
   // ---- utilitários ----

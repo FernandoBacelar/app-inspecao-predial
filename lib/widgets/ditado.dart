@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
@@ -9,6 +11,9 @@ import 'package:speech_to_text/speech_to_text.dart';
 class Ditado {
   Ditado._();
   static final Ditado i = Ditado._();
+
+  /// Ditado só no celular (no notebook usa-se o teclado).
+  static bool get disponivel => Platform.isAndroid || Platform.isIOS;
 
   final SpeechToText _stt = SpeechToText();
   bool _iniciado = false;
