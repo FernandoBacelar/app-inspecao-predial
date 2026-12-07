@@ -225,15 +225,18 @@ pw.Widget _capa(pw.Context ctx, String obra, List<RelArea> areas) {
           child: pw.Container(
             height: 12,
             decoration: pw.BoxDecoration(color: _fundoClaro, borderRadius: pw.BorderRadius.circular(6)),
-            alignment: pw.Alignment.centerLeft,
             child: n == 0
                 ? null
-                : pw.FractionallySizedBox(
-                    widthFactor: n / maxCrit,
-                    child: pw.Container(
-                      decoration: pw.BoxDecoration(color: _corCrit(c), borderRadius: pw.BorderRadius.circular(6)),
+                : pw.Row(children: [
+                    pw.Expanded(
+                      flex: n,
+                      child: pw.Container(
+                        height: 12,
+                        decoration: pw.BoxDecoration(color: _corCrit(c), borderRadius: pw.BorderRadius.circular(6)),
+                      ),
                     ),
-                  ),
+                    if (maxCrit > n) pw.Expanded(flex: maxCrit - n, child: pw.SizedBox()),
+                  ]),
           ),
         ),
         pw.SizedBox(width: 30, child: _t('$n', tam: 10, negrito: true, cor: _marinho, alinhar: pw.TextAlign.right)),
