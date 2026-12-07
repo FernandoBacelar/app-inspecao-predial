@@ -14,6 +14,8 @@ class RelAmbiente {
   final bool semPatologias;
   final List<Item> itens;
   RelAmbiente(this.nome, this.semPatologias, this.itens);
+
+  bool get inspecionado => semPatologias || itens.isNotEmpty;
 }
 
 class RelArea {
@@ -23,68 +25,149 @@ class RelArea {
   RelArea(this.nome, this.data, this.ambientes);
 
   bool get comPontos => ambientes.any((a) => a.itens.isNotEmpty);
+  Iterable<Item> get itens => ambientes.expand((a) => a.itens);
 }
 
-const _rodape = 'FERNANDO BACELAR - CREA-CE 41.422 D - 98211.4587';
-final _cinza = PdfColor.fromInt(0xFFD9D9D9);
-final _cinzaClaro = PdfColor.fromInt(0xFFF2F2F2);
-final _borda = pw.Border.all(width: 0.6, color: PdfColors.black);
+// ------------------------------------------------------------------ estilo
 
-pw.TextStyle _st(double tam, {bool negrito = false}) =>
-    pw.TextStyle(fontSize: tam, fontWeight: negrito ? pw.FontWeight.bold : pw.FontWeight.normal);
+const _engenheiro = 'FERNANDO BACELAR';
+const _crea = 'CREA-CE 41.422 D';
+const _fone = '98211.4587';
 
-pw.Widget _t(String s, {double tam = 7, bool negrito = false, pw.TextAlign? alinhar, int? maxLinhas}) =>
-    pw.Text(textoPdf(s), style: _st(tam, negrito: negrito), textAlign: alinhar, maxLines: maxLinhas);
+final _marinho = PdfColor.fromInt(0xFF12355B);
+final _marinhoClaro = PdfColor.fromInt(0xFF1E5C8C);
+final _ambar = PdfColor.fromInt(0xFFF2A541);
+final _verde = PdfColor.fromInt(0xFF2E9D5B);
+final _vermelho = PdfColor.fromInt(0xFFD64545);
+final _cinzaTexto = PdfColor.fromInt(0xFF5B6675);
+final _cinzaLinha = PdfColor.fromInt(0xFFD5DCE5);
+final _fundoClaro = PdfColor.fromInt(0xFFF1F4F8);
+final _fundoFoto = PdfColor.fromInt(0xFFE6EBF1);
+final _azulSuave = PdfColor.fromInt(0xFFC9D6E5);
+
+PdfColor _corCrit(String c) => switch (c) {
+      'Mínima' => _verde,
+      'Média' => _ambar,
+      'Crítica' => _vermelho,
+      _ => _cinzaTexto,
+    };
+
+pw.TextStyle _st(double tam, {bool negrito = false, PdfColor? cor, double? espaco, bool italico = false}) =>
+    pw.TextStyle(
+      fontSize: tam,
+      fontWeight: negrito ? pw.FontWeight.bold : pw.FontWeight.normal,
+      fontStyle: italico ? pw.FontStyle.italic : pw.FontStyle.normal,
+      color: cor,
+      letterSpacing: espaco,
+      lineSpacing: 1.2,
+    );
+
+pw.Widget _t(String s,
+        {double tam = 8,
+        bool negrito = false,
+        PdfColor? cor,
+        pw.TextAlign? alinhar,
+        int? maxLinhas,
+        double? espaco,
+        bool italico = false}) =>
+    pw.Text(textoPdf(s),
+        style: _st(tam, negrito: negrito, cor: cor, espaco: espaco, italico: italico),
+        textAlign: alinhar,
+        maxLines: maxLinhas);
+
+/// Pílula colorida (criticidade, nº da foto).
+pw.Widget _pilula(String s, PdfColor fundo, {PdfColor? cor, double tam = 6.8}) => pw.Container(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 2.2),
+      decoration: pw.BoxDecoration(color: fundo, borderRadius: pw.BorderRadius.circular(8)),
+      child: _t(s.toUpperCase(), tam: tam, negrito: true, cor: cor ?? PdfColors.white, espaco: 0.3),
+    );
+
+/// Título de seção com barra âmbar à esquerda.
+pw.Widget _tituloSecao(String numero, String titulo) => pw.Container(
+      margin: const pw.EdgeInsets.only(bottom: 8),
+      child: pw.Row(children: [
+        pw.Container(width: 4, height: 16, color: _ambar),
+        pw.SizedBox(width: 6),
+        if (numero.isNotEmpty) _t('$numero  ', tam: 11, negrito: true, cor: _ambar),
+        _t(titulo.toUpperCase(), tam: 11, negrito: true, cor: _marinho, espaco: 0.6),
+      ]),
+    );
+
+// ------------------------------------------------------------------ documento
+
+const _margem = pw.EdgeInsets.fromLTRB(30, 26, 30, 22);
 
 /// Monta o PDF completo. Roda fora da interface (Isolate.run).
 Future<Uint8List> montarPdf(String obra, List<RelArea> areas) async {
   final doc = pw.Document(title: 'Relatório de Inspeção Predial - $obra', author: 'Eng. Fernando Bacelar');
-  const margem = pw.EdgeInsets.fromLTRB(28, 24, 28, 20);
+  final imagens = _CacheImagens();
+
+  doc.addPage(pw.Page(
+    pageFormat: PdfPageFormat.a4,
+    margin: pw.EdgeInsets.zero,
+    build: (ctx) => _capa(ctx, obra, areas),
+  ));
 
   for (final area in areas) {
     pw.Widget cab(pw.Context ctx) => _cabecalho(obra, area);
 
-    // ---------- Parte 1: tabela resumo
+    // ---------- Parte 1: quadro resumo
     doc.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
-      margin: margem,
+      margin: _margem,
       header: cab,
-      footer: _rodapeW,
+      footer: _rodape,
       build: (ctx) => [
+        _tituloSecao('1', 'Quadro resumo das patologias'),
         _tabela(area),
-        pw.SizedBox(height: 14),
+        pw.SizedBox(height: 16),
         _parecer(area.comPontos),
-        pw.SizedBox(height: 40),
+        pw.SizedBox(height: 46),
         _assinaturas(),
       ],
     ));
 
-    // ---------- Parte 2: relatório fotográfico (2 fichas por página)
+    // ---------- Parte 2: relatório fotográfico (4 fichas por página, 2 x 2)
     final fichas = <pw.Widget>[];
     for (final amb in area.ambientes) {
       for (final it in amb.itens) {
-        // Até 2 fotos por ficha; se houver mais, a patologia continua em outra ficha.
+        // até 2 fotos por ficha; se houver mais, a patologia continua na ficha seguinte
         final grupos = <List<Foto>>[];
         for (var i = 0; i < it.fotos.length; i += 2) {
           grupos.add(it.fotos.sublist(i, i + 2 > it.fotos.length ? it.fotos.length : i + 2));
         }
         if (grupos.isEmpty) grupos.add(const []);
-        for (final g in grupos) {
-          fichas.add(_ficha(area, amb, it, g));
+        for (var g = 0; g < grupos.length; g++) {
+          fichas.add(_ficha(area, amb, it, grupos[g], imagens, continuacao: g > 0));
         }
       }
     }
-    for (var i = 0; i < fichas.length; i += 2) {
-      final par = fichas.sublist(i, i + 2 > fichas.length ? fichas.length : i + 2);
+    for (var i = 0; i < fichas.length; i += 4) {
+      final pagina = fichas.sublist(i, i + 4 > fichas.length ? fichas.length : i + 4);
+      final primeira = i == 0;
+      pw.Widget celula(int k) => k < pagina.length ? pagina[k] : pw.SizedBox();
       doc.addPage(pw.Page(
         pageFormat: PdfPageFormat.a4,
-        margin: margem,
-        build: (ctx) => pw.Column(children: [
+        margin: _margem,
+        build: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
           cab(ctx),
-          pw.Expanded(child: par[0]),
-          pw.SizedBox(height: 10),
-          pw.Expanded(child: par.length > 1 ? par[1] : pw.SizedBox()),
-          _rodapeW(ctx),
+          if (primeira) _tituloSecao('2', 'Relatório fotográfico'),
+          pw.Expanded(
+            child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+              pw.Expanded(child: celula(0)),
+              pw.SizedBox(width: 12),
+              pw.Expanded(child: celula(1)),
+            ]),
+          ),
+          pw.SizedBox(height: 12),
+          pw.Expanded(
+            child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+              pw.Expanded(child: celula(2)),
+              pw.SizedBox(width: 12),
+              pw.Expanded(child: celula(3)),
+            ]),
+          ),
+          _rodape(ctx),
         ]),
       ));
     }
@@ -92,103 +175,327 @@ Future<Uint8List> montarPdf(String obra, List<RelArea> areas) async {
   return doc.save();
 }
 
-pw.Widget _cabecalho(String obra, RelArea area) => pw.Container(
-      margin: const pw.EdgeInsets.only(bottom: 8),
-      child: pw.Column(children: [
-        pw.Container(
-          width: double.infinity,
-          padding: const pw.EdgeInsets.all(4),
-          decoration: pw.BoxDecoration(color: _cinza, border: _borda),
-          child: pw.Column(children: [
-            _t('RELATÓRIO DE INSPEÇÃO PREDIAL', tam: 12, negrito: true),
-            _t('ENGENHEIRO FERNANDO BACELAR', tam: 9, negrito: true),
+/// Lê cada foto uma vez só.
+class _CacheImagens {
+  final _m = <String, pw.MemoryImage?>{};
+  pw.MemoryImage? obter(String caminho) => _m.putIfAbsent(caminho, () {
+        try {
+          return pw.MemoryImage(File(caminho).readAsBytesSync());
+        } catch (_) {
+          return null;
+        }
+      });
+}
+
+// ------------------------------------------------------------------ capa
+
+pw.Widget _capa(pw.Context ctx, String obra, List<RelArea> areas) {
+  final ambientes = areas.expand((a) => a.ambientes).where((a) => a.inspecionado).length;
+  final itens = areas.expand((a) => a.itens).toList();
+  final fotos = itens.fold<int>(0, (s, i) => s + i.fotos.length);
+  final comPontos = areas.any((a) => a.comPontos);
+  int qtd(String c) => itens.where((i) => i.criticidade == c).length;
+  final datas = areas.map((a) => a.data).toList()..sort();
+  final periodo = datas.isEmpty
+      ? ''
+      : (dataCurta(datas.first) == dataCurta(datas.last)
+          ? dataCurta(datas.first)
+          : '${dataCurta(datas.first)} a ${dataCurta(datas.last)}');
+
+  pw.Widget numero(String valor, String rotulo) => pw.Expanded(
+        child: pw.Container(
+          padding: const pw.EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+          decoration: pw.BoxDecoration(color: _fundoClaro, borderRadius: pw.BorderRadius.circular(10)),
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            _t(valor, tam: 26, negrito: true, cor: _marinho),
+            pw.SizedBox(height: 2),
+            _t(rotulo.toUpperCase(), tam: 7, negrito: true, cor: _cinzaTexto, espaco: 0.6),
           ]),
         ),
-        pw.Container(
-          padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-          decoration: pw.BoxDecoration(border: _borda),
-          child: pw.Row(children: [
-            pw.Expanded(flex: 5, child: _rot('CONDOMÍNIO: ', obra.toUpperCase())),
-            pw.Expanded(flex: 4, child: _rot('ÁREA VISTORIADA: ', area.nome.toUpperCase())),
-            pw.Expanded(flex: 2, child: _rot('DATA: ', dataCurta(area.data))),
-          ]),
-        ),
-      ]),
-    );
+      );
 
-pw.Widget _rot(String rotulo, String valor) => pw.RichText(
-      text: pw.TextSpan(children: [
-        pw.TextSpan(text: textoPdf(rotulo), style: _st(8, negrito: true)),
-        pw.TextSpan(text: textoPdf(valor), style: _st(8)),
-      ]),
-    );
-
-pw.Widget _rodapeW(pw.Context ctx) => pw.Container(
-      margin: const pw.EdgeInsets.only(top: 6),
-      padding: const pw.EdgeInsets.only(top: 3),
-      decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(width: 0.6))),
+  final maxCrit = [qtd('Mínima'), qtd('Média'), qtd('Crítica'), 1].reduce((a, b) => a > b ? a : b);
+  pw.Widget barra(String c) {
+    final n = qtd(c);
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(bottom: 7),
       child: pw.Row(children: [
-        pw.Expanded(child: _t(_rodape, tam: 7.5, negrito: true)),
-        _t('Página ${ctx.pageNumber} de ${ctx.pagesCount}', tam: 7.5),
+        pw.SizedBox(width: 60, child: _t(c, tam: 9, negrito: true, cor: _marinho)),
+        pw.Expanded(
+          child: pw.Container(
+            height: 12,
+            decoration: pw.BoxDecoration(color: _fundoClaro, borderRadius: pw.BorderRadius.circular(6)),
+            alignment: pw.Alignment.centerLeft,
+            child: n == 0
+                ? null
+                : pw.FractionallySizedBox(
+                    widthFactor: n / maxCrit,
+                    child: pw.Container(
+                      decoration: pw.BoxDecoration(color: _corCrit(c), borderRadius: pw.BorderRadius.circular(6)),
+                    ),
+                  ),
+          ),
+        ),
+        pw.SizedBox(width: 30, child: _t('$n', tam: 10, negrito: true, cor: _marinho, alinhar: pw.TextAlign.right)),
+      ]),
+    );
+  }
+
+  return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+    // Faixa azul-marinho
+    pw.Container(
+      height: 330,
+      color: _marinho,
+      padding: const pw.EdgeInsets.fromLTRB(44, 50, 44, 34),
+      child: pw.Stack(children: [
+        pw.Positioned(right: 0, bottom: 0, child: _predios()),
+        pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+          pw.Row(children: [
+            pw.Container(width: 28, height: 3, color: _ambar),
+            pw.SizedBox(width: 8),
+            _t('RELATÓRIO TÉCNICO', tam: 9, negrito: true, cor: _ambar, espaco: 2),
+          ]),
+          pw.SizedBox(height: 14),
+          _t('INSPEÇÃO', tam: 34, negrito: true, cor: PdfColors.white, espaco: 1),
+          _t('PREDIAL', tam: 34, negrito: true, cor: PdfColors.white, espaco: 1),
+          pw.Spacer(),
+          _t('CONDOMÍNIO', tam: 8, negrito: true, cor: _ambar, espaco: 1.5),
+          pw.SizedBox(height: 3),
+          pw.SizedBox(
+            width: 330,
+            child: _t(obra.toUpperCase(), tam: 20, negrito: true, cor: PdfColors.white, maxLinhas: 2),
+          ),
+          pw.SizedBox(height: 10),
+          pw.SizedBox(
+            width: 330,
+            child: _t(areas.map((a) => a.nome).join('  -  '), tam: 10, cor: _azulSuave, maxLinhas: 2),
+          ),
+          pw.SizedBox(height: 4),
+          _t('Vistoria: $periodo', tam: 10, cor: _azulSuave),
+        ]),
+      ]),
+    ),
+    pw.Container(height: 5, color: _ambar),
+    // Resumo
+    pw.Expanded(
+      child: pw.Padding(
+        padding: const pw.EdgeInsets.fromLTRB(44, 30, 44, 0),
+        child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+          _tituloSecao('', 'Resumo da vistoria'),
+          pw.SizedBox(height: 4),
+          pw.Row(children: [
+            numero('${areas.length}', areas.length == 1 ? 'Área vistoriada' : 'Áreas vistoriadas'),
+            pw.SizedBox(width: 10),
+            numero('$ambientes', 'Ambientes'),
+            pw.SizedBox(width: 10),
+            numero('${itens.length}', 'Patologias'),
+            pw.SizedBox(width: 10),
+            numero('$fotos', 'Fotos'),
+          ]),
+          pw.SizedBox(height: 22),
+          _t('PATOLOGIAS POR CRITICIDADE', tam: 8, negrito: true, cor: _cinzaTexto, espaco: 0.8),
+          pw.SizedBox(height: 10),
+          barra('Crítica'),
+          barra('Média'),
+          barra('Mínima'),
+          pw.SizedBox(height: 18),
+          _parecer(comPontos),
+          pw.Spacer(),
+          // Responsável técnico
+          pw.Container(
+            padding: const pw.EdgeInsets.all(14),
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: _cinzaLinha, width: 0.8),
+              borderRadius: pw.BorderRadius.circular(10),
+            ),
+            child: pw.Row(children: [
+              pw.Container(
+                width: 38,
+                height: 38,
+                decoration: pw.BoxDecoration(color: _marinho, shape: pw.BoxShape.circle),
+                alignment: pw.Alignment.center,
+                child: _t('FB', tam: 13, negrito: true, cor: _ambar),
+              ),
+              pw.SizedBox(width: 12),
+              pw.Expanded(
+                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  _t('RESPONSÁVEL TÉCNICO', tam: 7, negrito: true, cor: _cinzaTexto, espaco: 0.8),
+                  pw.SizedBox(height: 2),
+                  _t('Eng. Fernando Bacelar', tam: 12, negrito: true, cor: _marinho),
+                  _t('$_crea  -  $_fone', tam: 9, cor: _cinzaTexto),
+                ]),
+              ),
+            ]),
+          ),
+          pw.SizedBox(height: 14),
+          _rodape(ctx),
+          pw.SizedBox(height: 18),
+        ]),
+      ),
+    ),
+  ]);
+}
+
+/// Silhueta de prédios para a capa (desenho simples).
+pw.Widget _predios() {
+  final cor = PdfColor(1, 1, 1, 0.12);
+  pw.Widget torre(double l, double a) => pw.Container(
+        width: l,
+        height: a,
+        margin: const pw.EdgeInsets.only(left: 6),
+        color: cor,
+      );
+  return pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+    torre(34, 90),
+    torre(48, 160),
+    torre(30, 120),
+    torre(56, 210),
+    torre(38, 140),
+  ]);
+}
+
+// ------------------------------------------------------------------ cabeçalho / rodapé
+
+pw.Widget _cabecalho(String obra, RelArea area) {
+  pw.Widget info(String rotulo, String valor, {int flex = 1}) => pw.Expanded(
+        flex: flex,
+        child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+          _t(rotulo, tam: 6, negrito: true, cor: _cinzaTexto, espaco: 0.8),
+          pw.SizedBox(height: 1.5),
+          _t(valor.toUpperCase(), tam: 8.5, negrito: true, cor: _marinho, maxLinhas: 1),
+        ]),
+      );
+  return pw.Container(
+    margin: const pw.EdgeInsets.only(bottom: 12),
+    child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+      pw.Container(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: pw.BoxDecoration(
+          color: _marinho,
+          borderRadius: const pw.BorderRadius.only(topLeft: pw.Radius.circular(8), topRight: pw.Radius.circular(8)),
+        ),
+        child: pw.Row(children: [
+          pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            _t('RELATÓRIO DE INSPEÇÃO PREDIAL', tam: 11, negrito: true, cor: PdfColors.white, espaco: 0.8),
+            _t('ENGENHEIRO $_engenheiro', tam: 7.5, negrito: true, cor: _ambar, espaco: 1),
+          ]),
+          pw.Spacer(),
+          _t(_crea, tam: 7.5, cor: _azulSuave),
+        ]),
+      ),
+      pw.Container(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: pw.BoxDecoration(
+          color: _fundoClaro,
+          border: pw.Border(bottom: pw.BorderSide(color: _ambar, width: 2)),
+        ),
+        child: pw.Row(children: [
+          info('CONDOMÍNIO', obra, flex: 5),
+          info('ÁREA VISTORIADA', area.nome, flex: 4),
+          info('DATA', dataCurta(area.data), flex: 2),
+        ]),
+      ),
+    ]),
+  );
+}
+
+pw.Widget _rodape(pw.Context ctx) => pw.Container(
+      margin: const pw.EdgeInsets.only(top: 8),
+      padding: const pw.EdgeInsets.only(top: 4),
+      decoration: pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(color: _cinzaLinha, width: 0.8))),
+      child: pw.Row(children: [
+        _t(_engenheiro, tam: 7.5, negrito: true, cor: _marinho),
+        _t('  -  $_crea  -  $_fone', tam: 7.5, cor: _cinzaTexto),
+        pw.Spacer(),
+        _t('Página ${ctx.pageNumber} de ${ctx.pagesCount}', tam: 7.5, negrito: true, cor: _marinho),
       ]),
     );
 
-// ------------------------------------------------------------------ tabela
-
-pw.Widget _cel(String s, {bool negrito = false, bool centro = false, PdfColor? fundo}) => pw.Container(
-      color: fundo,
-      padding: const pw.EdgeInsets.symmetric(horizontal: 2.5, vertical: 2.5),
-      alignment: centro ? pw.Alignment.center : pw.Alignment.centerLeft,
-      child: _t(s, tam: 6.8, negrito: negrito, alinhar: centro ? pw.TextAlign.center : pw.TextAlign.left),
-    );
+// ------------------------------------------------------------------ quadro resumo
 
 pw.Widget _tabela(RelArea area) {
-  final cab = [
-    'AMBIENTES VISTORIADOS', 'PISO', 'PAREDE', 'TETO', 'DESCRIÇÃO DA PATOLOGIA',
+  const cab = [
+    'AMBIENTE', 'PISO', 'PAREDE', 'TETO', 'DESCRIÇÃO DA PATOLOGIA',
     'RECOMENDAÇÕES TÉCNICAS', 'FOTO', 'CRITICIDADE', 'PRAZO',
   ];
+  pw.Widget cel(pw.Widget filho, {bool centro = false}) => pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        child: centro ? pw.Center(child: filho) : filho,
+      );
+  pw.Widget marca(bool v) => v
+      ? pw.Container(
+          width: 10,
+          height: 10,
+          decoration: pw.BoxDecoration(color: _marinho, borderRadius: pw.BorderRadius.circular(2)),
+          alignment: pw.Alignment.center,
+          child: _t('X', tam: 6.5, negrito: true, cor: PdfColors.white),
+        )
+      : pw.SizedBox();
+
   final linhas = <pw.TableRow>[
     pw.TableRow(
-      decoration: pw.BoxDecoration(color: _cinza),
       repeat: true,
-      children: [for (final c in cab) _cel(c, negrito: true, centro: true)],
+      decoration: pw.BoxDecoration(color: _marinho),
+      children: [
+        for (final c in cab)
+          cel(_t(c, tam: 6.3, negrito: true, cor: PdfColors.white, alinhar: pw.TextAlign.center), centro: true),
+      ],
     ),
   ];
+
+  var zebra = false;
   for (final amb in area.ambientes) {
+    if (!amb.inspecionado) continue;
+    zebra = !zebra;
+    final fundo = pw.BoxDecoration(color: zebra ? PdfColors.white : _fundoClaro);
     if (amb.itens.isEmpty) {
-      if (!amb.semPatologias) continue; // não inspecionado: fica fora
-      linhas.add(pw.TableRow(children: [
-        _cel(amb.nome.toUpperCase(), negrito: true, fundo: _cinzaClaro),
-        _cel(''), _cel(''), _cel(''),
-        _cel('Inspecionado - sem patologias aparentes'),
-        _cel('-', centro: true), _cel('-', centro: true), _cel('-', centro: true), _cel('-', centro: true),
+      linhas.add(pw.TableRow(decoration: fundo, children: [
+        cel(_t(amb.nome.toUpperCase(), tam: 7, negrito: true, cor: _marinho)),
+        cel(pw.SizedBox()),
+        cel(pw.SizedBox()),
+        cel(pw.SizedBox()),
+        cel(_t('Inspecionado - sem patologias aparentes', tam: 7, cor: _verde, italico: true)),
+        cel(_t('-', tam: 7, cor: _cinzaTexto), centro: true),
+        cel(_t('-', tam: 7, cor: _cinzaTexto), centro: true),
+        cel(_pilula('OK', _verde, tam: 6), centro: true),
+        cel(_t('-', tam: 7, cor: _cinzaTexto), centro: true),
       ]));
       continue;
     }
     var primeira = true;
     for (final it in amb.itens) {
-      linhas.add(pw.TableRow(children: [
-        _cel(primeira ? amb.nome.toUpperCase() : '', negrito: true, fundo: _cinzaClaro),
-        _cel(it.piso ? 'X' : '', centro: true, negrito: true),
-        _cel(it.parede ? 'X' : '', centro: true, negrito: true),
-        _cel(it.teto ? 'X' : '', centro: true, negrito: true),
-        _cel(it.descricao),
-        _cel(it.recomendacao),
-        _cel(it.fotos.map((f) => '${f.numero}').join(', '), centro: true),
-        _cel(it.criticidade, centro: true),
-        _cel(it.prazo, centro: true),
+      linhas.add(pw.TableRow(decoration: fundo, children: [
+        cel(primeira ? _t(amb.nome.toUpperCase(), tam: 7, negrito: true, cor: _marinho) : pw.SizedBox()),
+        cel(marca(it.piso), centro: true),
+        cel(marca(it.parede), centro: true),
+        cel(marca(it.teto), centro: true),
+        cel(_t(it.descricao, tam: 7)),
+        cel(_t(it.recomendacao, tam: 7)),
+        cel(
+            _t(it.fotos.map((f) => '${f.numero}').join(', '),
+                tam: 7, negrito: true, cor: _marinhoClaro, alinhar: pw.TextAlign.center),
+            centro: true),
+        cel(it.criticidade.isEmpty ? pw.SizedBox() : _pilula(it.criticidade, _corCrit(it.criticidade), tam: 6),
+            centro: true),
+        cel(_t(it.prazo, tam: 7, alinhar: pw.TextAlign.center), centro: true),
       ]));
       primeira = false;
     }
   }
   if (linhas.length == 1) {
     linhas.add(pw.TableRow(children: [
-      _cel('Nenhum ambiente inspecionado'),
-      for (var i = 0; i < 8; i++) _cel(''),
+      cel(_t('Nenhum ambiente inspecionado', tam: 7, italico: true)),
+      for (var i = 0; i < 8; i++) cel(pw.SizedBox()),
     ]));
   }
   return pw.Table(
-    border: pw.TableBorder.all(width: 0.5),
+    border: pw.TableBorder(
+      horizontalInside: pw.BorderSide(color: _cinzaLinha, width: 0.5),
+      verticalInside: pw.BorderSide(color: _cinzaLinha, width: 0.5),
+      bottom: pw.BorderSide(color: _marinho, width: 1),
+      left: pw.BorderSide(color: _cinzaLinha, width: 0.5),
+      right: pw.BorderSide(color: _cinzaLinha, width: 0.5),
+    ),
     defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
     columnWidths: const {
       0: pw.FlexColumnWidth(1.5),
@@ -197,110 +504,151 @@ pw.Widget _tabela(RelArea area) {
       3: pw.FlexColumnWidth(0.5),
       4: pw.FlexColumnWidth(2.7),
       5: pw.FlexColumnWidth(2.9),
-      6: pw.FlexColumnWidth(0.8),
-      7: pw.FlexColumnWidth(0.95),
+      6: pw.FlexColumnWidth(0.75),
+      7: pw.FlexColumnWidth(1.05),
       8: pw.FlexColumnWidth(0.8),
     },
     children: linhas,
   );
 }
 
-pw.Widget _caixa(bool marcada) => pw.Container(
-      width: 10,
-      height: 10,
-      margin: const pw.EdgeInsets.only(left: 14, right: 4),
-      alignment: pw.Alignment.center,
-      decoration: pw.BoxDecoration(border: _borda),
-      child: marcada ? _t('X', tam: 8, negrito: true) : null,
-    );
-
-pw.Widget _parecer(bool comPontos) => pw.Container(
-      padding: const pw.EdgeInsets.all(6),
-      decoration: pw.BoxDecoration(border: _borda),
-      child: pw.Row(children: [
-        _t('PARECER DA VISTORIA:', tam: 9, negrito: true),
-        _caixa(comPontos),
-        _t('COM PONTOS A CORRIGIR', tam: 9),
-        _caixa(!comPontos),
-        _t('SEM PONTOS A CORRIGIR', tam: 9),
-      ]),
-    );
+pw.Widget _parecer(bool comPontos) {
+  pw.Widget opcao(String texto, bool marcada, PdfColor cor) => pw.Expanded(
+        child: pw.Container(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: pw.BoxDecoration(
+            color: marcada ? cor : PdfColors.white,
+            borderRadius: pw.BorderRadius.circular(8),
+            border: pw.Border.all(color: marcada ? cor : _cinzaLinha, width: 0.8),
+          ),
+          child: pw.Row(children: [
+            pw.Container(
+              width: 11,
+              height: 11,
+              decoration: pw.BoxDecoration(
+                color: PdfColors.white,
+                borderRadius: pw.BorderRadius.circular(2),
+                border: pw.Border.all(color: marcada ? PdfColors.white : _cinzaTexto, width: 0.8),
+              ),
+              alignment: pw.Alignment.center,
+              child: marcada ? _t('X', tam: 8, negrito: true, cor: cor) : null,
+            ),
+            pw.SizedBox(width: 7),
+            _t(texto, tam: 8.5, negrito: true, cor: marcada ? PdfColors.white : _cinzaTexto),
+          ]),
+        ),
+      );
+  return pw.Row(children: [
+    pw.SizedBox(width: 112, child: _t('PARECER DA VISTORIA', tam: 9, negrito: true, cor: _marinho, espaco: 0.5)),
+    opcao('COM PONTOS A CORRIGIR', comPontos, _vermelho),
+    pw.SizedBox(width: 8),
+    opcao('SEM PONTOS A CORRIGIR', !comPontos, _verde),
+  ]);
+}
 
 pw.Widget _assinaturas() {
-  pw.Widget campo(String s) => pw.Expanded(
+  pw.Widget campo(String titulo, String detalhe) => pw.Expanded(
         child: pw.Column(children: [
-          pw.Container(
-            margin: const pw.EdgeInsets.symmetric(horizontal: 20),
-            decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(width: 0.6))),
-          ),
-          pw.SizedBox(height: 3),
-          _t(s, tam: 8, negrito: true),
+          pw.Container(margin: const pw.EdgeInsets.symmetric(horizontal: 18), height: 0.8, color: _marinho),
+          pw.SizedBox(height: 4),
+          _t(titulo, tam: 8, negrito: true, cor: _marinho, espaco: 0.5),
+          _t(detalhe, tam: 7, cor: _cinzaTexto),
         ]),
       );
-  return pw.Row(children: [campo('ASSINATURA CLIENTE'), campo('ASSINATURA RESPONSÁVEL')]);
+  return pw.Row(children: [
+    campo('ASSINATURA DO CLIENTE', 'Síndico / responsável'),
+    campo('ASSINATURA DO RESPONSÁVEL', 'Eng. Fernando Bacelar - $_crea'),
+  ]);
 }
 
-// ------------------------------------------------------------------ fichas
+// ------------------------------------------------------------------ fichas fotográficas
 
-pw.Widget _rotuloCel(String s) => pw.Container(
-      color: _cinza,
-      padding: const pw.EdgeInsets.all(3),
-      alignment: pw.Alignment.centerLeft,
-      child: _t(s, tam: 7.5, negrito: true),
-    );
-
-pw.Widget _valorCel(String s, int maxLinhas) => pw.Padding(
-      padding: const pw.EdgeInsets.all(3),
-      child: _t(s, tam: 8, maxLinhas: maxLinhas),
-    );
-
-/// Uma linha da ficha: pares rótulo (cinza) + valor, lado a lado.
-/// Usa Table, que calcula a altura da linha pelo conteúdo.
-pw.Widget _linha(List<(String, String)> pares, {int maxLinhas = 1}) {
-  final larguras = <int, pw.TableColumnWidth>{};
-  for (var i = 0; i < pares.length; i++) {
-    larguras[i * 2] = const pw.FixedColumnWidth(92);
-    larguras[i * 2 + 1] = const pw.FlexColumnWidth(1);
-  }
-  return pw.Table(
-    border: pw.TableBorder.all(width: 0.6),
-    columnWidths: larguras,
-    defaultVerticalAlignment: pw.TableCellVerticalAlignment.full,
-    children: [
-      pw.TableRow(children: [
-        for (final (r, v) in pares) ...[_rotuloCel(r), _valorCel(v, maxLinhas)],
-      ]),
-    ],
-  );
-}
-
-pw.Widget _ficha(RelArea area, RelAmbiente amb, Item it, List<Foto> fotos) {
+pw.Widget _ficha(RelArea area, RelAmbiente amb, Item it, List<Foto> fotos, _CacheImagens cache,
+    {bool continuacao = false}) {
   final imgs = <pw.Widget>[];
   for (final f in fotos) {
-    pw.Widget w;
-    try {
-      w = pw.Image(pw.MemoryImage(File(f.caminho).readAsBytesSync()), fit: pw.BoxFit.contain);
-    } catch (_) {
-      w = pw.Center(child: _t('Foto ${f.numero} não encontrada', tam: 8));
-    }
-    imgs.add(pw.Expanded(child: pw.Padding(padding: const pw.EdgeInsets.all(4), child: w)));
-  }
-  final arquivos = fotos.isEmpty ? '-' : fotos.map((f) => '${f.numero}').join(', ');
-  final data = fotos.isNotEmpty ? fotos.first.criadoEm : area.data;
-
-  return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-    _linha([('LOCAL', '${area.nome} - ${amb.nome}'.toUpperCase())]),
-    _linha([('ARQUIVO', arquivos), ('DATA', dataCurta(data))]),
-    pw.Expanded(
-      child: pw.Container(
-        decoration: pw.BoxDecoration(border: _borda),
-        child: imgs.isEmpty
-            ? pw.Center(child: _t('(sem foto)', tam: 8))
-            : pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: imgs),
+    final img = cache.obter(f.caminho);
+    imgs.add(pw.Expanded(
+      child: pw.Padding(
+        padding: const pw.EdgeInsets.all(3),
+        child: img == null
+            ? pw.Center(child: _t('Foto ${f.numero} não encontrada', tam: 7, cor: _cinzaTexto))
+            : pw.Center(child: pw.Image(img, fit: pw.BoxFit.contain, alignment: pw.Alignment.center)),
       ),
+    ));
+  }
+  final numeros = fotos.map((f) => '${f.numero}').join(', ');
+  final data = fotos.isNotEmpty ? fotos.first.criadoEm : area.data;
+  final locais = [if (it.piso) 'Piso', if (it.parede) 'Parede', if (it.teto) 'Teto'];
+
+  pw.Widget rotulo(String s) => _t(s, tam: 6, negrito: true, cor: _cinzaTexto, espaco: 0.8);
+
+  return pw.Container(
+    decoration: pw.BoxDecoration(
+      color: PdfColors.white,
+      borderRadius: pw.BorderRadius.circular(8),
+      border: pw.Border.all(color: _cinzaLinha, width: 0.8),
     ),
-    _linha([('DESCRIÇÃO', it.descricao)], maxLinhas: 4),
-    _linha([('RECOMENDAÇÕES TÉCNICAS', it.recomendacao)], maxLinhas: 4),
-    _linha([('CRITICIDADE', it.criticidade.toUpperCase()), ('PRAZO', it.prazo)]),
-  ]);
+    child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+      // Foto(s) com etiquetas
+      pw.Container(
+        height: 168,
+        decoration: pw.BoxDecoration(
+          color: _fundoFoto,
+          borderRadius: const pw.BorderRadius.only(topLeft: pw.Radius.circular(8), topRight: pw.Radius.circular(8)),
+        ),
+        child: pw.Stack(fit: pw.StackFit.expand, children: [
+          imgs.isEmpty
+              ? pw.Center(child: _t('SEM FOTO', tam: 8, negrito: true, cor: _cinzaTexto, espaco: 1))
+              : pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: imgs),
+          if (numeros.isNotEmpty) pw.Positioned(left: 6, top: 6, child: _pilula('Foto $numeros', _marinho)),
+          if (it.criticidade.isNotEmpty)
+            pw.Positioned(right: 6, top: 6, child: _pilula(it.criticidade, _corCrit(it.criticidade))),
+        ]),
+      ),
+      // Faixa de local
+      pw.Container(
+        color: _marinho,
+        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: pw.Row(children: [
+          pw.Expanded(
+            child: _t('${area.nome} > ${amb.nome}'.toUpperCase() + (continuacao ? '  (cont.)' : ''),
+                tam: 7.2, negrito: true, cor: PdfColors.white, maxLinhas: 1),
+          ),
+          if (locais.isNotEmpty) _t(locais.join(' / ').toUpperCase(), tam: 6.5, negrito: true, cor: _ambar),
+        ]),
+      ),
+      // Textos
+      pw.Expanded(
+        child: pw.Padding(
+          padding: const pw.EdgeInsets.fromLTRB(8, 6, 8, 4),
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            rotulo('DESCRIÇÃO'),
+            pw.SizedBox(height: 1.5),
+            _t(it.descricao.isEmpty ? '-' : it.descricao, tam: 7.6, maxLinhas: 4),
+            pw.SizedBox(height: 5),
+            rotulo('RECOMENDAÇÃO TÉCNICA'),
+            pw.SizedBox(height: 1.5),
+            _t(it.recomendacao.isEmpty ? '-' : it.recomendacao, tam: 7.6, maxLinhas: 4, cor: _marinho),
+          ]),
+        ),
+      ),
+      // Rodapé da ficha
+      pw.Container(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: pw.BoxDecoration(
+          color: _fundoClaro,
+          borderRadius:
+              const pw.BorderRadius.only(bottomLeft: pw.Radius.circular(8), bottomRight: pw.Radius.circular(8)),
+        ),
+        child: pw.Row(children: [
+          rotulo('PRAZO  '),
+          _t(it.prazo.isEmpty ? '-' : it.prazo, tam: 7.5, negrito: true, cor: _marinho),
+          pw.Spacer(),
+          rotulo('DATA  '),
+          _t(dataCurta(data), tam: 7.5, negrito: true, cor: _marinho),
+        ]),
+      ),
+    ]),
+  );
 }

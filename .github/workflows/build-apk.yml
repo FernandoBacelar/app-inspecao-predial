@@ -35,6 +35,14 @@ jobs:
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter test
 
+      - name: Guardar relatório de amostra
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: amostra-relatorio
+          path: build/amostra-relatorio.pdf
+          if-no-files-found: ignore
+
       - name: Compilar APK
         run: |
           flutter build apk --release \
