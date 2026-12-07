@@ -6,17 +6,16 @@ import 'package:path/path.dart' as p;
 
 import '../db.dart';
 
-/// Modelos do Gemini que o app oferece (id da API, nome, preço US$ por 1M tokens entrada/saída).
+/// Modelos do Gemini com nível gratuito no Google AI Studio.
+/// Os limites (pedidos por minuto e por dia) aparecem em aistudio.google.com/rate-limit.
 class ModeloIA {
   final String id, nome, descricao;
-  final double entrada, saida;
-  const ModeloIA(this.id, this.nome, this.descricao, this.entrada, this.saida);
+  const ModeloIA(this.id, this.nome, this.descricao);
 }
 
 const modelosIA = [
-  ModeloIA('gemini-3.5-flash', 'Gemini 3.5 Flash', 'Equilíbrio entre qualidade e custo', 1.50, 9.00),
-  ModeloIA('gemini-3.1-pro-preview', 'Gemini 3.1 Pro (preview)', 'Análise mais cuidadosa, mais cara', 2.00, 12.00),
-  ModeloIA('gemini-3.1-flash-lite', 'Gemini 3.1 Flash-Lite', 'O mais barato, respostas mais simples', 0.25, 1.50),
+  ModeloIA('gemini-3.5-flash', 'Gemini 3.5 Flash', 'Melhor análise entre os gratuitos'),
+  ModeloIA('gemini-3.1-flash-lite', 'Gemini 3.1 Flash-Lite', 'Mais simples, com limite diário maior'),
 ];
 
 /// Configuração e acesso à API do Gemini.
@@ -28,7 +27,9 @@ class Gemini {
 
   String? chave;
   String modelo = modelosIA.first.id;
-  double gastoUsd = 0;
+  /// Pedidos feitos hoje (o plano gratuito tem limite diário).
+  int pedidosHoje = 0;
+  String _dia = '';
   bool _carregado = false;
 
   File get _arquivo => File(p.join(Db.i.base.path, 'ia.json'));
@@ -44,14 +45,15 @@ class Gemini {
       final j = jsonDecode(await _arquivo.readAsString()) as Map<String, dynamic>;
       chave = j['chave'] as String?;
       modelo = (j['modelo'] as String?) ?? modelo;
-      gastoUsd = ((j['gasto_usd'] as num?) ?? 0).toDouble();
+      _dia = (j['dia'] as String?) ?? '';
+      pedidosHoje = (j['pedidos_hoje'] as int?) ?? 0;
     } catch (_) {}
   }
 
   Future<void> salvar({String? chave, String? modelo}) async {
     if (chave != null) this.chave = chave.trim();
     if (modelo != null) this.modelo = modelo;
-    await _arquivo.writeAsString(jsonEncode({'chave': this.chave, 'modelo': this.modelo, 'gasto_usd': gastoUsd}));
+    await _arquivo.writeAsString(jsonEncode({'chave': this.chave, 'modelo': this.modelo, 'dia': _dia, 'pedidos_hoje': pedidosHoje}));
   }
 
   Future<void> apagarChave() async {
@@ -87,24 +89,30 @@ class Gemini {
         400 when msg.contains('API key') => 'Chave inválida. Confira a chave copiada do Google AI Studio.',
         403 => 'Chave sem permissão: $msg',
         404 => 'Modelo não encontrado: $modelo',
-        429 => 'Limite de uso atingido. Tente de novo em instantes ou confira o faturamento no AI Studio.',
+        429 => 'Limite do plano gratuito atingido. Espere um minuto; se for o limite do dia, '
+            'ele volta por volta das 5h (horário de Brasília).',
         _ => 'Erro ${r.statusCode} do Gemini: $msg',
       });
     }
     final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
-    _contarGasto(j['usageMetadata'] as Map<String, dynamic>?);
+    _contarPedido();
     final cands = (j['candidates'] as List?) ?? const [];
     if (cands.isEmpty) throw Exception('O Gemini não devolveu resposta.');
     final parts = (((cands.first as Map)['content'] as Map?)?['parts'] as List?) ?? const [];
     return parts.map((e) => (e as Map)['text'] ?? '').join().trim();
   }
 
-  void _contarGasto(Map<String, dynamic>? u) {
-    if (u == null) return;
-    final ent = (u['promptTokenCount'] as num?) ?? 0;
-    final sai = ((u['candidatesTokenCount'] as num?) ?? 0) + ((u['thoughtsTokenCount'] as num?) ?? 0);
-    final m = modeloAtual;
-    gastoUsd += ent * m.entrada / 1e6 + sai * m.saida / 1e6;
+  /// O limite diário do plano gratuito zera à meia-noite do horário do Pacífico.
+  String _hojePacifico() =>
+      DateTime.now().toUtc().subtract(const Duration(hours: 8)).toIso8601String().substring(0, 10);
+
+  void _contarPedido() {
+    final hoje = _hojePacifico();
+    if (_dia != hoje) {
+      _dia = hoje;
+      pedidosHoje = 0;
+    }
+    pedidosHoje++;
     salvar();
   }
 

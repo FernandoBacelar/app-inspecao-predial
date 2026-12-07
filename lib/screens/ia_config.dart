@@ -71,13 +71,31 @@ class _IAConfigScreenState extends State<IAConfigScreen> {
       painel: Painel(
         sobretitulo: 'Google Gemini',
         titulo: g.configurado ? g.modeloAtual.nome : 'IA não configurada',
-        subtitulo: 'Gasto estimado neste aparelho: US\$ ${g.gastoUsd.toStringAsFixed(2)}',
+        subtitulo: 'Plano gratuito · ${g.pedidosHoje} pedido(s) hoje neste aparelho',
       ),
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 40),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Card(
+                color: Cores.ambar.withValues(alpha: 0.15),
+                child: const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Icon(Icons.privacy_tip_rounded, color: Cores.ambar),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Plano gratuito do Gemini: o Google pode guardar e usar as fotos e textos enviados '
+                        'para melhorar os produtos dele, inclusive com revisão humana. Evite enviar fotos '
+                        'com pessoas, documentos ou dados pessoais de clientes.',
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+              const SizedBox(height: 20),
               Text('CHAVE DA API', style: Theme.of(context).textTheme.labelLarge?.copyWith(letterSpacing: 1.2)),
               const SizedBox(height: 8),
               TextField(
@@ -109,7 +127,7 @@ class _IAConfigScreenState extends State<IAConfigScreen> {
                           setState(() {});
                         },
                   title: Text(m.nome),
-                  subtitle: Text('${m.descricao} · US\$ ${m.entrada} / ${m.saida} por 1M tokens'),
+                  subtitle: Text(m.descricao),
                 ),
               const SizedBox(height: 12),
               if (_ocupado) const LinearProgressIndicator(),
@@ -163,8 +181,9 @@ class _IAConfigScreenState extends State<IAConfigScreen> {
               Text(
                 '1. Abra aistudio.google.com com sua conta Google.\n'
                 '2. Toque em "Get API key" e crie uma chave.\n'
-                '3. Ative o faturamento (plano pago): no plano gratuito o Google pode usar as fotos enviadas para melhorar os produtos dele.\n'
-                '4. Copie a chave e cole acima. Ela fica só neste aparelho; no notebook é preciso colar de novo.',
+                '3. Não precisa cadastrar cartão: a chave já funciona no plano gratuito.\n'
+                '4. Copie a chave e cole acima. Ela fica só neste aparelho; no notebook é preciso colar de novo.\n'
+                'Os limites de uso do plano gratuito aparecem em aistudio.google.com/rate-limit.',
                 style: TextStyle(color: cs.onSurfaceVariant, height: 1.5),
               ),
             ]),
