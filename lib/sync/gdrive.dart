@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../db.dart';
 
@@ -124,7 +125,9 @@ class GoogleDrive {
           });
         });
       } else {
-        await Process.start('rundll32', ['url.dll,FileProtocolHandler', url]);
+        if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)) {
+          throw Exception('Não foi possível abrir o navegador.');
+        }
       }
 
       final q = await resposta.future.timeout(const Duration(minutes: 5),
