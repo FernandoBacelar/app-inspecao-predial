@@ -4,6 +4,7 @@ import '../db.dart';
 import '../tema.dart';
 import '../widgets/comum.dart';
 import 'areas.dart';
+import 'ia_config.dart';
 import 'sincronia.dart';
 
 class ObrasScreen extends StatefulWidget {
@@ -87,7 +88,7 @@ class _ObrasScreenState extends State<ObrasScreen> {
     return PaginaPainel(
       tituloBarra: 'Inspeção IA',
       onRefresh: _carregar,
-      acoes: const [BotaoSincronia()],
+      acoes: const [BotaoIA(), BotaoSincronia()],
       fab: FloatingActionButton.extended(
         onPressed: _nova,
         icon: const Icon(Icons.add_business_rounded),
