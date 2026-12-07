@@ -591,7 +591,7 @@ class Db {
         (SELECT COUNT(*) FROM $it WHERE am.area_id = ar.id AND $vivo) AS itens,
         (SELECT COUNT(*) FROM $it WHERE am.area_id = ar.id AND $vivo AND $_incompleto) AS incompletos,
         (SELECT COUNT(*) FROM $it WHERE am.area_id = ar.id AND $vivo AND i.criticidade = 'Crítica') AS criticas,
-        (SELECT COUNT(*) FROM fotos f JOIN $it ON i.id = f.item_id WHERE am.area_id = ar.id AND $vivo AND f.excluido = 0) AS fotos
+        (SELECT COUNT(*) FROM fotos f JOIN itens i ON i.id = f.item_id JOIN ambientes am ON am.id = i.ambiente_id WHERE am.area_id = ar.id AND $vivo AND f.excluido = 0) AS fotos
       FROM areas ar WHERE ar.obra_id = ? AND ar.excluido = 0''', [obraId]);
     return {for (final r in rows) r['chave'] as int: Resumo.fromMap(r)};
   }

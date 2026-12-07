@@ -51,9 +51,20 @@ class _AreasScreenState extends State<AreasScreen> {
   }
 
   Future<void> _carregar() async {
-    final o = await Db.i.obra(widget.obraId);
-    final a = await Db.i.areas(widget.obraId);
-    final r = await Db.i.resumoAreas(widget.obraId);
+    final Obra o;
+    final List<Area> a;
+    final Map<int, Resumo> r;
+    try {
+      o = await Db.i.obra(widget.obraId);
+      a = await Db.i.areas(widget.obraId);
+      r = await Db.i.resumoAreas(widget.obraId);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _areas ??= []);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro ao carregar a obra: $e')));
+      }
+      return;
+    }
     if (mounted) {
       setState(() {
         _obra = o;
