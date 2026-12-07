@@ -1,0 +1,15 @@
+# A pasta android/ é gerada no GitHub Actions (flutter create) a cada build.
+/android/
+/ios/
+/build/
+.dart_tool/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+pubspec.lock
+*.iml
+.idea/
+.vscode/
+*.jks
+*.keystore
+key.properties

@@ -1,0 +1,67 @@
+name: Gerar APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Gerar projeto Android
+        run: |
+          flutter create --platforms=android --org br.eng.fernandobacelar --project-name inspecao_predial .
+          python3 tool/patch_android.py
+
+      - name: Dependências e verificação
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter test
+
+      - name: Compilar APK
+        run: |
+          flutter build apk --release \
+            --build-name=1.0.${{ github.run_number }} \
+            --build-number=${{ github.run_number }}
+
+      - name: Assinar APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > chave.jks
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" sign --ks chave.jks --ks-pass env:KEY_PASSWORD \
+            --ks-key-alias inspecao --key-pass env:KEY_PASSWORD \
+            --out inspecao-predial.apk build/app/outputs/flutter-apk/app-release.apk
+          "$BT/apksigner" verify --print-certs inspecao-predial.apk | head -3
+          rm chave.jks
+
+      - name: Publicar Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Inspeção Predial 1.0.${{ github.run_number }}
+          body: |
+            ${{ github.event.head_commit.message }}
+
+            Baixar no Fold: https://github.com/${{ github.repository }}/releases/latest/download/inspecao-predial.apk
+          files: inspecao-predial.apk
+          make_latest: true
