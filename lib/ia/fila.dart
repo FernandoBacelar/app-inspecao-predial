@@ -17,7 +17,9 @@ class PedidoIA {
   SugestaoIA? sugestao;
   String? erro;
   int tentativas;
-  PedidoIA(this.situacao, {this.sugestao, this.erro, this.tentativas = 0});
+  /// Fotos escolhidas para a análise (null = as primeiras do item).
+  List<int>? fotos;
+  PedidoIA(this.situacao, {this.sugestao, this.erro, this.tentativas = 0, this.fotos});
 }
 
 /// Fila de análises da IA. Em campo, sem sinal, o pedido fica guardado e roda
@@ -53,6 +55,7 @@ class FilaIA with WidgetsBindingObserver {
           sugestao: m['sugestao'] == null ? null : SugestaoIA.fromJson(m['sugestao'] as Map<String, dynamic>),
           erro: m['erro'] as String?,
           tentativas: (m['tentativas'] as int?) ?? 0,
+          fotos: (m['fotos'] as List?)?.cast<int>(),
         );
       });
     } catch (_) {}
@@ -76,21 +79,22 @@ class FilaIA with WidgetsBindingObserver {
             'sugestao': e.value.sugestao?.toJson(),
             'erro': e.value.erro,
             'tentativas': e.value.tentativas,
+            if (e.value.fotos != null) 'fotos': e.value.fotos,
           }
       }));
     } catch (_) {}
   }
 
   /// Pede (ou repete) a análise de um item.
-  Future<void> pedir(int itemId) async {
-    _pedidos[itemId] = PedidoIA(SituacaoIA.naFila);
+  Future<void> pedir(int itemId, {List<int>? fotos}) async {
+    _pedidos[itemId] = PedidoIA(SituacaoIA.naFila, fotos: fotos);
     await _salvar();
     await processar();
   }
 
   /// Coloca na fila sem esperar (para pedidos em lote; chame processar() depois).
-  Future<void> enfileirar(int itemId) async {
-    _pedidos[itemId] = PedidoIA(SituacaoIA.naFila);
+  Future<void> enfileirar(int itemId, {List<int>? fotos}) async {
+    _pedidos[itemId] = PedidoIA(SituacaoIA.naFila, fotos: fotos);
     await _salvar();
   }
 
@@ -102,16 +106,24 @@ class FilaIA with WidgetsBindingObserver {
   Future<void> processar() async {
     if (_rodando || !Gemini.i.configurado) return;
     _rodando = true;
+    var primeiro = true; // false = acabou de fazer um pedido: espera antes do próximo
     try {
       while (true) {
         final proximo = _pedidos.entries.where((e) => e.value.situacao == SituacaoIA.naFila).firstOrNull;
         if (proximo == null) break;
+        // intervalo entre pedidos: o plano gratuito limita os pedidos por minuto
+        if (!primeiro) {
+          await Future<void>.delayed(const Duration(seconds: 6));
+          primeiro = true; // reavalia a fila (o pedido pode ter sido cancelado)
+          continue;
+        }
+        primeiro = false;
         final id = proximo.key;
         final ped = proximo.value;
         ped.situacao = SituacaoIA.analisando;
         await _salvar();
         try {
-          ped.sugestao = await analisarItem(id);
+          ped.sugestao = await analisarItem(id, fotos: ped.fotos);
           ped.situacao = SituacaoIA.pronta;
           ped.erro = null;
           await _salvar();

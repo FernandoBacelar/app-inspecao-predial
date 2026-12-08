@@ -49,7 +49,8 @@ class SugestaoIA {
       };
 }
 
-const _maxFotos = 3;
+/// Máximo de fotos enviadas por patologia.
+const maxFotosIA = 3;
 
 const _instrucoes = '''
 Você é um engenheiro civil brasileiro experiente em inspeção predial (ABNT NBR 16747 e
@@ -94,19 +95,20 @@ Map<String, Object?> _formato() => {
     };
 
 /// Pede ao Gemini a análise de uma patologia (fotos + ditado).
-Future<SugestaoIA> analisarItem(int itemId) async {
+Future<SugestaoIA> analisarItem(int itemId, {List<int>? fotos}) async {
   final it = await Db.i.item(itemId);
   final amb = await Db.i.ambiente(it.ambienteId);
   final area = await Db.i.area(amb.areaId);
 
-  final fotos = <List<int>>[];
-  for (final f in it.fotos) {
-    if (fotos.length >= _maxFotos) break;
+  final escolhidas = fotos == null ? it.fotos : it.fotos.where((f) => fotos.contains(f.id)).toList();
+  final imagens = <List<int>>[];
+  for (final f in escolhidas) {
+    if (imagens.length >= maxFotosIA) break;
     final arq = File(f.caminho);
-    if (await arq.exists()) fotos.add(await arq.readAsBytes());
+    if (await arq.exists()) imagens.add(await arq.readAsBytes());
   }
   final ditado = it.descricao.trim();
-  if (fotos.isEmpty && ditado.isEmpty) {
+  if (imagens.isEmpty && ditado.isEmpty) {
     throw const ErroIA('Tire uma foto ou dite a descrição antes de pedir a sugestão.');
   }
 
@@ -124,7 +126,7 @@ Future<SugestaoIA> analisarItem(int itemId) async {
     ..writeln()
     ..writeln('Local: área "${area.nome}", ambiente "${amb.nome}".')
     ..writeln(ditado.isEmpty ? 'Ditado: (nenhum)' : 'Ditado do engenheiro: "$ditado"')
-    ..writeln(fotos.isEmpty ? 'Fotos: nenhuma (use só o ditado).' : 'Fotos: ${fotos.length} em anexo.');
+    ..writeln(imagens.isEmpty ? 'Fotos: nenhuma (use só o ditado).' : 'Fotos: ${imagens.length} em anexo.');
   if (exemplos.isNotEmpty) {
     texto
       ..writeln()
@@ -138,7 +140,7 @@ Future<SugestaoIA> analisarItem(int itemId) async {
 
   final resposta = await Gemini.i.gerar([
     {'text': texto.toString()},
-    for (final b in fotos)
+    for (final b in imagens)
       {
         'inlineData': {'mimeType': 'image/jpeg', 'data': base64Encode(b)}
       },

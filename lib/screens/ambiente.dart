@@ -6,6 +6,8 @@ import '../db.dart';
 import '../ia/fila.dart';
 import '../tema.dart';
 import '../widgets/comum.dart';
+import 'ia_conferencia.dart';
+import 'ia_lote.dart';
 import 'item.dart';
 
 /// Lista de patologias de um ambiente.
@@ -110,6 +112,7 @@ class _AmbienteScreenState extends State<AmbienteScreen> {
         else if (itens.isEmpty)
           SliverToBoxAdapter(child: _semItens(amb))
         else ...[
+          SliverToBoxAdapter(child: _barraIA(itens)),
           const SliverToBoxAdapter(child: TituloSecao('Patologias')),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 110),
@@ -128,6 +131,35 @@ class _AmbienteScreenState extends State<AmbienteScreen> {
           ),
         ],
       ],
+    );
+  }
+
+  /// IA em várias fotos (lote) e atalho para as sugestões deste ambiente.
+  Widget _barraIA(List<Item> itens) {
+    final pedidos = itens.where((i) => FilaIA.i.pedido(i.id) != null).length;
+    final prontas = itens.where((i) => FilaIA.i.pedido(i.id)?.situacao == SituacaoIA.pronta).length;
+    Future<void> abrir(Widget tela) async {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => tela));
+      _carregar();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: Wrap(spacing: 10, runSpacing: 10, children: [
+        FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: Cores.roxo, minimumSize: const Size(0, 48)),
+          onPressed: () => abrir(IALoteScreen(ambienteId: widget.ambienteId)),
+          icon: const Icon(Icons.auto_awesome_rounded),
+          label: const Text('IA em várias fotos'),
+        ),
+        if (pedidos > 0)
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48), foregroundColor: Cores.roxo),
+            onPressed: () => abrir(ConferenciaIAScreen(ambienteId: widget.ambienteId)),
+            icon: const Icon(Icons.fact_check_rounded),
+            label: Text(prontas > 0 ? 'Sugestões da IA ($prontas pronta(s))' : 'Sugestões da IA (em andamento)'),
+          ),
+      ]),
     );
   }
 
