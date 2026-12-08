@@ -5,7 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../db.dart';
-import '../widgets/comum.dart' show dataCurta;
+import '../widgets/comum.dart' show dataNumerica, periodoTexto;
 import 'texto_pdf.dart';
 
 /// Dados de uma área para o relatório (objetos simples, podem ir para outro isolate).
@@ -20,12 +20,22 @@ class RelAmbiente {
 
 class RelArea {
   final String nome;
-  final DateTime data;
   final List<RelAmbiente> ambientes;
-  RelArea(this.nome, this.data, this.ambientes);
+  RelArea(this.nome, this.ambientes);
 
   bool get comPontos => ambientes.any((a) => a.itens.isNotEmpty);
   Iterable<Item> get itens => ambientes.expand((a) => a.itens);
+  Iterable<Foto> get fotos => itens.expand((i) => i.fotos);
+}
+
+/// Primeira e última foto: o período da vistoria.
+(DateTime?, DateTime?) periodoFotos(Iterable<Foto> fotos) {
+  DateTime? a, b;
+  for (final f in fotos) {
+    if (a == null || f.criadoEm.isBefore(a)) a = f.criadoEm;
+    if (b == null || f.criadoEm.isAfter(b)) b = f.criadoEm;
+  }
+  return (a, b);
 }
 
 // ------------------------------------------------------------------ estilo
@@ -113,7 +123,7 @@ Future<Uint8List> montarPdf(String obra, List<RelArea> areas) async {
 
     // ---------- Parte 1: quadro resumo
     doc.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
+      pageFormat: PdfPageFormat.a4.landscape,
       margin: _margem,
       header: cab,
       footer: _rodape,
@@ -195,12 +205,7 @@ pw.Widget _capa(pw.Context ctx, String obra, List<RelArea> areas) {
   final fotos = itens.fold<int>(0, (s, i) => s + i.fotos.length);
   final comPontos = areas.any((a) => a.comPontos);
   int qtd(String c) => itens.where((i) => i.criticidade == c).length;
-  final datas = areas.map((a) => a.data).toList()..sort();
-  final periodo = datas.isEmpty
-      ? ''
-      : (dataCurta(datas.first) == dataCurta(datas.last)
-          ? dataCurta(datas.first)
-          : '${dataCurta(datas.first)} a ${dataCurta(datas.last)}');
+  final (ini, fim) = periodoFotos(areas.expand((a) => a.fotos));
 
   pw.Widget numero(String valor, String rotulo) => pw.Expanded(
         child: pw.Container(
@@ -262,7 +267,7 @@ pw.Widget _capa(pw.Context ctx, String obra, List<RelArea> areas) {
           _t('INSPEÇÃO', tam: 34, negrito: true, cor: PdfColors.white, espaco: 1),
           _t('PREDIAL', tam: 34, negrito: true, cor: PdfColors.white, espaco: 1),
           pw.Spacer(),
-          _t('CONDOMÍNIO', tam: 8, negrito: true, cor: _ambar, espaco: 1.5),
+          _t('IMÓVEL', tam: 8, negrito: true, cor: _ambar, espaco: 1.5),
           pw.SizedBox(height: 3),
           pw.SizedBox(
             width: 330,
@@ -274,7 +279,7 @@ pw.Widget _capa(pw.Context ctx, String obra, List<RelArea> areas) {
             child: _t(areas.map((a) => a.nome).join('  -  '), tam: 10, cor: _azulSuave, maxLinhas: 2),
           ),
           pw.SizedBox(height: 4),
-          _t('Vistoria: $periodo', tam: 10, cor: _azulSuave),
+          if (ini != null) _t('Vistoria realizada ${periodoTexto(ini, fim, longo: true)}', tam: 10, cor: _azulSuave),
         ]),
       ]),
     ),
@@ -360,6 +365,13 @@ pw.Widget _predios() {
 // ------------------------------------------------------------------ cabeçalho / rodapé
 
 pw.Widget _cabecalho(String obra, RelArea area) {
+  String periodo() {
+    final (a, b) = periodoFotos(area.fotos);
+    if (a == null) return '-';
+    final s = dataNumerica(a), e = dataNumerica(b!);
+    return s == e ? s : '$s a $e';
+  }
+
   pw.Widget info(String rotulo, String valor, {int flex = 1}) => pw.Expanded(
         flex: flex,
         child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
@@ -393,9 +405,9 @@ pw.Widget _cabecalho(String obra, RelArea area) {
           border: pw.Border(bottom: pw.BorderSide(color: _ambar, width: 2)),
         ),
         child: pw.Row(children: [
-          info('CONDOMÍNIO', obra, flex: 5),
+          info('IMÓVEL', obra, flex: 5),
           info('ÁREA VISTORIADA', area.nome, flex: 4),
-          info('DATA', dataCurta(area.data), flex: 2),
+          info('PERÍODO DA VISTORIA', periodo(), flex: 3),
         ]),
       ),
     ]),
@@ -419,7 +431,7 @@ pw.Widget _rodape(pw.Context ctx) => pw.Container(
 pw.Widget _tabela(RelArea area) {
   const cab = [
     'AMBIENTE', 'PISO', 'PAREDE', 'TETO', 'DESCRIÇÃO DA PATOLOGIA',
-    'RECOMENDAÇÕES TÉCNICAS', 'FOTO', 'CRITICIDADE', 'PRAZO',
+    'RECOMENDAÇÕES TÉCNICAS', 'FOTO', 'CRITICIDADE', 'PRAZO', 'DATA PROGRAMADA', 'RESPONSÁVEL',
   ];
   pw.Widget cel(pw.Widget filho, {bool centro = false}) => pw.Padding(
         padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
@@ -462,6 +474,8 @@ pw.Widget _tabela(RelArea area) {
         cel(_t('-', tam: 7, cor: _cinzaTexto), centro: true),
         cel(_pilula('OK', _verde, tam: 6), centro: true),
         cel(_t('-', tam: 7, cor: _cinzaTexto), centro: true),
+        cel(_t('-', tam: 7, cor: _cinzaTexto), centro: true),
+        cel(_t('-', tam: 7, cor: _cinzaTexto), centro: true),
       ]));
       continue;
     }
@@ -481,6 +495,9 @@ pw.Widget _tabela(RelArea area) {
         cel(it.criticidade.isEmpty ? pw.SizedBox() : _pilula(it.criticidade, _corCrit(it.criticidade), tam: 6),
             centro: true),
         cel(_t(it.prazo, tam: 7, alinhar: pw.TextAlign.center), centro: true),
+        cel(_t(it.dataProgramada == null ? '' : dataNumerica(it.dataProgramada!), tam: 7, alinhar: pw.TextAlign.center),
+            centro: true),
+        cel(_t(it.responsavel, tam: 7, alinhar: pw.TextAlign.center), centro: true),
       ]));
       primeira = false;
     }
@@ -488,7 +505,7 @@ pw.Widget _tabela(RelArea area) {
   if (linhas.length == 1) {
     linhas.add(pw.TableRow(children: [
       cel(_t('Nenhum ambiente inspecionado', tam: 7, italico: true)),
-      for (var i = 0; i < 8; i++) cel(pw.SizedBox()),
+      for (var i = 0; i < 10; i++) cel(pw.SizedBox()),
     ]));
   }
   return pw.Table(
@@ -510,6 +527,8 @@ pw.Widget _tabela(RelArea area) {
       6: pw.FlexColumnWidth(0.75),
       7: pw.FlexColumnWidth(1.05),
       8: pw.FlexColumnWidth(0.8),
+      9: pw.FlexColumnWidth(1.0),
+      10: pw.FlexColumnWidth(1.3),
     },
     children: linhas,
   );
@@ -573,15 +592,20 @@ pw.Widget _ficha(RelArea area, RelAmbiente amb, Item it, List<Foto> fotos, _Cach
     final img = cache.obter(f.caminho);
     imgs.add(pw.Expanded(
       child: pw.Padding(
-        padding: const pw.EdgeInsets.all(3),
-        child: img == null
-            ? pw.Center(child: _t('Foto ${f.numero} não encontrada', tam: 7, cor: _cinzaTexto))
-            : pw.Center(child: pw.Image(img, fit: pw.BoxFit.contain, alignment: pw.Alignment.center)),
+        padding: const pw.EdgeInsets.fromLTRB(3, 3, 3, 4),
+        child: pw.Column(children: [
+          pw.Expanded(
+            child: img == null
+                ? pw.Center(child: _t('Foto ${f.numero} não encontrada', tam: 7, cor: _cinzaTexto))
+                : pw.Center(child: pw.Image(img, fit: pw.BoxFit.contain, alignment: pw.Alignment.center)),
+          ),
+          pw.SizedBox(height: 3),
+          // número e data em que a foto foi batida
+          _pilula('Foto ${f.numero}  -  ${dataNumerica(f.criadoEm)}', _marinho, tam: 6.2),
+        ]),
       ),
     ));
   }
-  final numeros = fotos.map((f) => '${f.numero}').join(', ');
-  final data = fotos.isNotEmpty ? fotos.first.criadoEm : area.data;
   final locais = [if (it.piso) 'Piso', if (it.parede) 'Parede', if (it.teto) 'Teto'];
 
   pw.Widget rotulo(String s) => _t(s, tam: 6, negrito: true, cor: _cinzaTexto, espaco: 0.8);
@@ -604,7 +628,6 @@ pw.Widget _ficha(RelArea area, RelAmbiente amb, Item it, List<Foto> fotos, _Cach
           imgs.isEmpty
               ? pw.Center(child: _t('SEM FOTO', tam: 8, negrito: true, cor: _cinzaTexto, espaco: 1))
               : pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: imgs),
-          if (numeros.isNotEmpty) pw.Positioned(left: 6, top: 6, child: _pilula('Foto $numeros', _marinho)),
           if (it.criticidade.isNotEmpty)
             pw.Positioned(right: 6, top: 6, child: _pilula(it.criticidade, _corCrit(it.criticidade))),
         ]),
@@ -654,9 +677,6 @@ pw.Widget _ficha(RelArea area, RelAmbiente amb, Item it, List<Foto> fotos, _Cach
         child: pw.Row(children: [
           rotulo('PRAZO  '),
           _t(it.prazo.isEmpty ? '-' : it.prazo, tam: 7.5, negrito: true, cor: _marinho),
-          pw.Spacer(),
-          rotulo('DATA  '),
-          _t(dataCurta(data), tam: 7.5, negrito: true, cor: _marinho),
         ]),
       ),
     ]),

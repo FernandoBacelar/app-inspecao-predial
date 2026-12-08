@@ -8,6 +8,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' show sqfliteFfiInit, databaseFactoryFfi;
 
+import 'exif.dart';
+
 // ---------------------------------------------------------------------------
 // Modelos
 // ---------------------------------------------------------------------------
@@ -109,6 +111,9 @@ class Item {
   String prazo;
   /// Observações livres; saem na ficha do relatório quando preenchidas.
   String observacao;
+  /// Execução (opcional): saem na lista do relatório e no Excel, não nas fichas.
+  DateTime? dataProgramada;
+  String responsavel;
   final DateTime criadoEm;
   List<Foto> fotos;
 
@@ -123,6 +128,8 @@ class Item {
     this.criticidade = '',
     this.prazo = '',
     this.observacao = '',
+    this.dataProgramada,
+    this.responsavel = '',
     required this.criadoEm,
     this.fotos = const [],
   });
@@ -131,7 +138,8 @@ class Item {
       recomendacao.trim().isEmpty || criticidade.isEmpty || prazo.trim().isEmpty;
 
   bool get vazio =>
-      descricao.trim().isEmpty && fotos.isEmpty && recomendacao.trim().isEmpty && observacao.trim().isEmpty;
+      descricao.trim().isEmpty && fotos.isEmpty && recomendacao.trim().isEmpty && observacao.trim().isEmpty &&
+      dataProgramada == null && responsavel.trim().isEmpty;
 
   /// Campos que faltam, para mostrar ao usuário.
   List<String> get faltando => [
@@ -151,6 +159,10 @@ class Item {
         criticidade: m['criticidade'] as String,
         prazo: m['prazo'] as String,
         observacao: (m['observacao'] as String?) ?? '',
+        dataProgramada: m['data_programada'] == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(m['data_programada'] as int),
+        responsavel: (m['responsavel'] as String?) ?? '',
         criadoEm: DateTime.fromMillisecondsSinceEpoch(m['criado_em'] as int),
       );
 }
@@ -158,7 +170,11 @@ class Item {
 /// Números de uma obra ou área, para os painéis.
 class Resumo {
   final int areas, ambientes, inspecionados, itens, incompletos, criticas, fotos;
+  /// Data da primeira e da última foto (período da vistoria).
+  final DateTime? inicio, fim;
   const Resumo({
+    this.inicio,
+    this.fim,
     this.areas = 0,
     this.ambientes = 0,
     this.inspecionados = 0,
@@ -178,6 +194,8 @@ class Resumo {
         incompletos: (m['incompletos'] as int?) ?? 0,
         criticas: (m['criticas'] as int?) ?? 0,
         fotos: (m['fotos'] as int?) ?? 0,
+        inicio: m['inicio'] == null ? null : DateTime.fromMillisecondsSinceEpoch(m['inicio'] as int),
+        fim: m['fim'] == null ? null : DateTime.fromMillisecondsSinceEpoch(m['fim'] as int),
       );
 
   Resumo operator +(Resumo o) => Resumo(
@@ -188,7 +206,12 @@ class Resumo {
         incompletos: incompletos + o.incompletos,
         criticas: criticas + o.criticas,
         fotos: fotos + o.fotos,
+        inicio: _menor(inicio, o.inicio),
+        fim: _maior(fim, o.fim),
       );
+
+  static DateTime? _menor(DateTime? a, DateTime? b) => a == null ? b : (b == null || a.isBefore(b) ? a : b);
+  static DateTime? _maior(DateTime? a, DateTime? b) => a == null ? b : (b == null || a.isAfter(b) ? a : b);
 }
 
 // ---------------------------------------------------------------------------
@@ -239,16 +262,18 @@ class Db {
     }
     _db = await openDatabase(
       p.join(_base.path, 'inspecao.db'),
-      version: 3,
+      version: 4,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, v) async {
         await _criarV1(db);
         await _migrarV2(db);
         await _migrarV3(db);
+        await _migrarV4(db);
       },
       onUpgrade: (db, antiga, nova) async {
         if (antiga < 2) await _migrarV2(db);
         if (antiga < 3) await _migrarV3(db);
+        if (antiga < 4) await _migrarV4(db);
       },
     );
   }
@@ -313,6 +338,12 @@ class Db {
   /// v3: observações da patologia.
   Future<void> _migrarV3(Database db) async {
     await db.execute("ALTER TABLE itens ADD COLUMN observacao TEXT NOT NULL DEFAULT ''");
+  }
+
+  /// v4: execução da patologia (data programada e responsável).
+  Future<void> _migrarV4(Database db) async {
+    await db.execute('ALTER TABLE itens ADD COLUMN data_programada INTEGER');
+    await db.execute("ALTER TABLE itens ADD COLUMN responsavel TEXT NOT NULL DEFAULT ''");
   }
 
   int get _agora => DateTime.now().millisecondsSinceEpoch;
@@ -451,6 +482,12 @@ class Db {
     return itens;
   }
 
+  /// Responsáveis já usados (sugestões no campo).
+  Future<List<String>> responsaveisUsados() async => (await _db.rawQuery(
+          "SELECT DISTINCT TRIM(responsavel) AS r FROM itens WHERE excluido = 0 AND TRIM(responsavel) <> '' ORDER BY 1"))
+      .map((r) => r['r'] as String)
+      .toList();
+
   /// Ids das patologias de um ambiente, na ordem da lista (para Anterior/Próxima).
   Future<List<int>> idsItens(int ambienteId) async => (await _db.query('itens',
           columns: ['id'], where: 'ambiente_id=? AND excluido=0', whereArgs: [ambienteId], orderBy: 'criado_em ASC'))
@@ -484,6 +521,8 @@ class Db {
           'criticidade': it.criticidade,
           'prazo': it.prazo,
           'observacao': it.observacao,
+          'data_programada': it.dataProgramada?.millisecondsSinceEpoch,
+          'responsavel': it.responsavel,
           'atualizado_em': _agora,
         },
         where: 'id=?',
@@ -522,6 +561,7 @@ class Db {
     await pasta.create(recursive: true);
     final destino = p.join(pasta.path, 'FOTO_${numero.toString().padLeft(4, '0')}.jpg');
     await origem.copy(destino);
+    final batida = await dataDaFoto(destino) ?? DateTime.now();
     if (!Platform.isWindows) {
       try {
         await origem.delete(); // cópia temporária da câmera
@@ -535,11 +575,12 @@ class Db {
       'obra_id': obraId,
       'numero': numero,
       'caminho': destino,
+      'criado_em': batida.millisecondsSinceEpoch,
     });
     // o item passa a ter conteúdo: marca como alterado para sincronizar
     await _db.update('itens', {'atualizado_em': _agora}, where: 'id=?', whereArgs: [itemId]);
     _mudou();
-    return Foto(id: id, itemId: itemId, numero: numero, caminho: destino, criadoEm: DateTime.now());
+    return Foto(id: id, itemId: itemId, numero: numero, caminho: destino, criadoEm: batida);
   }
 
   Future<void> excluirFoto(Foto f) async {
@@ -610,7 +651,9 @@ class Db {
         (SELECT COUNT(*) FROM $it WHERE am.area_id = ar.id AND $vivo) AS itens,
         (SELECT COUNT(*) FROM $it WHERE am.area_id = ar.id AND $vivo AND $_incompleto) AS incompletos,
         (SELECT COUNT(*) FROM $it WHERE am.area_id = ar.id AND $vivo AND i.criticidade = 'Crítica') AS criticas,
-        (SELECT COUNT(*) FROM fotos f JOIN itens i ON i.id = f.item_id JOIN ambientes am ON am.id = i.ambiente_id WHERE am.area_id = ar.id AND $vivo AND f.excluido = 0) AS fotos
+        (SELECT COUNT(*) FROM fotos f JOIN itens i ON i.id = f.item_id JOIN ambientes am ON am.id = i.ambiente_id WHERE am.area_id = ar.id AND $vivo AND f.excluido = 0) AS fotos,
+        (SELECT MIN(f.criado_em) FROM fotos f JOIN itens i ON i.id = f.item_id JOIN ambientes am ON am.id = i.ambiente_id WHERE am.area_id = ar.id AND $vivo AND f.excluido = 0) AS inicio,
+        (SELECT MAX(f.criado_em) FROM fotos f JOIN itens i ON i.id = f.item_id JOIN ambientes am ON am.id = i.ambiente_id WHERE am.area_id = ar.id AND $vivo AND f.excluido = 0) AS fim
       FROM areas ar WHERE ar.obra_id = ? AND ar.excluido = 0''', [obraId]);
     return {for (final r in rows) r['chave'] as int: Resumo.fromMap(r)};
   }
@@ -631,9 +674,10 @@ class Db {
           FROM ambientes a JOIN areas p ON p.id = a.area_id ORDER BY a.uuid'''),
       // itens vazios (recém-criados, sem nada) não vão para a nuvem
       'itens': await q('''SELECT i.uuid, p.uuid AS pai, i.descricao, i.piso, i.parede, i.teto, i.recomendacao,
-            i.criticidade, i.prazo, i.observacao, i.criado_em, i.atualizado_em, i.excluido
+            i.criticidade, i.prazo, i.observacao, i.data_programada, i.responsavel, i.criado_em, i.atualizado_em, i.excluido
           FROM itens i JOIN ambientes p ON p.id = i.ambiente_id
           WHERE NOT (i.excluido = 0 AND TRIM(i.descricao) = '' AND TRIM(i.recomendacao) = '' AND TRIM(i.observacao) = ''
+            AND i.data_programada IS NULL AND TRIM(i.responsavel) = ''
             AND NOT EXISTS(SELECT 1 FROM fotos f WHERE f.item_id = i.id AND f.excluido = 0))
           ORDER BY i.uuid'''),
       'fotos': await q('''SELECT f.uuid, p.uuid AS pai, f.numero, f.criado_em, f.atualizado_em, f.excluido
@@ -689,7 +733,7 @@ class Db {
       await mesclar('areas', 'obras', 'obra_id', ['nome', 'data']);
       await mesclar('ambientes', 'areas', 'area_id', ['nome', 'sem_patologias']);
       await mesclar('itens', 'ambientes', 'ambiente_id',
-          ['descricao', 'piso', 'parede', 'teto', 'recomendacao', 'criticidade', 'prazo', 'observacao']);
+          ['descricao', 'piso', 'parede', 'teto', 'recomendacao', 'criticidade', 'prazo', 'observacao', 'data_programada', 'responsavel']);
       await mesclar('fotos', 'itens', 'item_id', ['numero'], extrasNovo: (r, itemId) async {
         final o = await x.rawQuery('''SELECT ar.obra_id FROM itens i JOIN ambientes am ON am.id = i.ambiente_id
             JOIN areas ar ON ar.id = am.area_id WHERE i.id = ?''', [itemId]);

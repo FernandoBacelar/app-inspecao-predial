@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../db.dart';
-import '../report/gerar.dart';
+import '../report/selecao.dart';
 import '../tema.dart';
 import '../widgets/comum.dart';
 import 'ambientes.dart';
@@ -91,7 +91,6 @@ class _AreasScreenState extends State<AreasScreen> {
   Future<void> _menu(Area a) async {
     final acao = await menuOpcoes(context, a.nome, [
       const OpcaoMenu('pdf', Icons.picture_as_pdf_outlined, 'Gerar relatório desta área'),
-      OpcaoMenu('data', Icons.event_outlined, 'Data da vistoria', detalhe: dataCurta(a.data)),
       const OpcaoMenu('ren', Icons.edit_outlined, 'Renomear'),
       const OpcaoMenu('del', Icons.delete_outline, 'Excluir área', cor: Cores.vermelho),
     ]);
@@ -99,12 +98,8 @@ class _AreasScreenState extends State<AreasScreen> {
       case 'ren':
         final nome = await pedirNome(context, titulo: 'Renomear área', inicial: a.nome);
         if (nome != null) await Db.i.atualizarArea(a.id, nome: nome);
-      case 'data':
-        final d = await showDatePicker(
-            context: context, initialDate: a.data, firstDate: DateTime(2015), lastDate: DateTime(2100));
-        if (d != null) await Db.i.atualizarArea(a.id, data: d);
       case 'pdf':
-        await gerarRelatorio(context, obraId: widget.obraId, areaIds: [a.id]);
+        await abrirRelatorio(context, obraId: widget.obraId, areaId: a.id);
       case 'del':
         if (await confirmar(context, 'Excluir "${a.nome}"?',
             'Todos os ambientes, patologias e FOTOS desta área serão apagados do celular.')) {
@@ -117,7 +112,7 @@ class _AreasScreenState extends State<AreasScreen> {
   void _relatorioObra() {
     final areas = _areas;
     if (areas == null || areas.isEmpty) return;
-    gerarRelatorio(context, obraId: widget.obraId, areaIds: [for (final a in areas) a.id]);
+    abrirRelatorio(context, obraId: widget.obraId);
   }
 
   @override
@@ -131,7 +126,7 @@ class _AreasScreenState extends State<AreasScreen> {
       onRefresh: _carregar,
       acoes: [
         IconButton(
-          tooltip: 'Relatório da obra inteira',
+          tooltip: 'Relatório (PDF / Excel)',
           icon: const Icon(Icons.picture_as_pdf_outlined),
           onPressed: temAreas ? _relatorioObra : null,
         ),
@@ -142,9 +137,10 @@ class _AreasScreenState extends State<AreasScreen> {
         label: const Text('Nova área'),
       ),
       painel: Painel(
-        sobretitulo: 'Condomínio',
+        sobretitulo: 'Imóvel',
         titulo: _obra?.nome ?? '',
-        subtitulo: '${total.areas} área(s) · ${total.ambientes} ambiente(s) · ${total.fotos} foto(s)',
+        subtitulo: '${total.areas} área(s) · ${total.ambientes} ambiente(s) · ${total.fotos} foto(s)'
+            '${total.inicio == null ? '' : ' · Vistoria ${periodoTexto(total.inicio, total.fim)}'}',
         progresso: total.ambientes == 0 ? null : total.progresso,
         rotuloProgresso: '${total.inspecionados}/${total.ambientes} inspecionados',
         indicadores: [
@@ -182,7 +178,8 @@ class _AreasScreenState extends State<AreasScreen> {
                 icone: iconeArea(a.nome),
                 cor: concluida ? Cores.verde : Cores.marinhoClaro,
                 titulo: a.nome,
-                subtitulo: 'Vistoria em ${dataCurta(a.data)} · ${r.inspecionados}/${r.ambientes} ambientes',
+                subtitulo: '${r.inicio == null ? 'Sem fotos' : 'Vistoria ${periodoTexto(r.inicio, r.fim)}'}'
+                    ' · ${r.inspecionados}/${r.ambientes} ambientes',
                 etiquetas: [
                   if (r.itens > 0) Etiqueta('${r.itens} patologia(s)', Cores.marinhoClaro, icone: Icons.report_outlined),
                   if (r.criticas > 0) Etiqueta('${r.criticas} crítica(s)', Cores.vermelho, icone: Icons.local_fire_department),
@@ -217,8 +214,8 @@ class _BotaoRelatorio extends StatelessWidget {
               const SizedBox(width: 14),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Relatório da obra inteira', style: Theme.of(context).textTheme.titleMedium),
-                  Text('Gerar PDF com todas as áreas e compartilhar',
+                  Text('Relatório', style: Theme.of(context).textTheme.titleMedium),
+                  Text('Escolher áreas ou ambientes e gerar PDF e/ou Excel',
                       style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13)),
                 ]),
               ),

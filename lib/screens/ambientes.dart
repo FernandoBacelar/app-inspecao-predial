@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../db.dart';
-import '../report/gerar.dart';
+import '../report/selecao.dart';
 import '../tema.dart';
 import '../widgets/comum.dart';
 import 'ambiente.dart';
@@ -24,6 +24,7 @@ class _AmbientesScreenState extends State<AmbientesScreen> {
   Area? _area;
   Obra? _obra;
   List<Ambiente>? _ambs;
+  Resumo? _resumo;
 
   @override
   void initState() {
@@ -44,8 +45,10 @@ class _AmbientesScreenState extends State<AmbientesScreen> {
     final a = await Db.i.area(widget.areaId);
     final o = await Db.i.obra(a.obraId);
     final l = await Db.i.ambientes(widget.areaId);
+    final r = (await Db.i.resumoAreas(a.obraId))[a.id];
     if (mounted) {
       setState(() {
+        _resumo = r;
         _area = a;
         _obra = o;
         _ambs = l;
@@ -112,9 +115,9 @@ class _AmbientesScreenState extends State<AmbientesScreen> {
       onRefresh: _carregar,
       acoes: [
         IconButton(
-          tooltip: 'Relatório desta área',
+          tooltip: 'Relatório (PDF / Excel)',
           icon: const Icon(Icons.picture_as_pdf_outlined),
-          onPressed: area == null ? null : () => gerarRelatorio(context, obraId: area.obraId, areaIds: [area.id]),
+          onPressed: area == null ? null : () => abrirRelatorio(context, obraId: area.obraId, areaId: area.id),
         ),
       ],
       fab: FloatingActionButton.extended(
@@ -125,7 +128,7 @@ class _AmbientesScreenState extends State<AmbientesScreen> {
       painel: Painel(
         sobretitulo: _obra?.nome,
         titulo: area?.nome ?? '',
-        subtitulo: area == null ? null : 'Vistoria em ${dataCurta(area.data)}',
+        subtitulo: area == null || _resumo?.inicio == null ? null : 'Vistoria ${periodoTexto(_resumo!.inicio, _resumo!.fim)}',
         progresso: total == 0 ? null : feitos / total,
         rotuloProgresso: '$feitos/$total inspecionados',
         indicadores: [

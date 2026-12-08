@@ -5,23 +5,33 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../db.dart';
 import 'pdf_relatorio.dart';
+import 'xlsx_relatorio.dart';
 
 Future<Uint8List> _emSegundoPlano(String obra, List<RelArea> areas) =>
     Isolate.run(() => montarPdf(obra, areas));
 
-/// Junta os dados, avisa sobre itens incompletos e abre o PDF para ver/compartilhar.
-Future<void> gerarRelatorio(BuildContext context, {required int obraId, required List<int> areaIds}) async {
+/// Junta os dados dos ambientes escolhidos ([selecao]: área -> ambientes),
+/// avisa sobre itens incompletos e gera o PDF e/ou o Excel.
+Future<void> gerarRelatorio(BuildContext context,
+    {required int obraId,
+    required Map<int, Set<int>> selecao,
+    String rotulo = 'Completo',
+    bool pdf = true,
+    bool excel = false}) async {
   final obra = await Db.i.obra(obraId);
   final dados = <RelArea>[];
   final pendencias = <String>[];
 
-  for (final id in areaIds) {
+  for (final id in selecao.keys) {
     final area = await Db.i.area(id);
     final ambs = <RelAmbiente>[];
     for (final a in await Db.i.ambientes(id)) {
+      if (!selecao[id]!.contains(a.id)) continue;
       final itens = await Db.i.itens(a.id);
       if (itens.isEmpty && !a.semPatologias) {
         pendencias.add('${area.nome} › ${a.nome}: não inspecionado (fica fora do relatório)');
@@ -35,7 +45,7 @@ Future<void> gerarRelatorio(BuildContext context, {required int obraId, required
       }
       ambs.add(RelAmbiente(a.nome, a.semPatologias, itens));
     }
-    dados.add(RelArea(area.nome, area.data, ambs));
+    dados.add(RelArea(area.nome, ambs));
   }
 
   if (!context.mounted) return;
@@ -65,54 +75,91 @@ Future<void> gerarRelatorio(BuildContext context, {required int obraId, required
     context: context,
     barrierDismissible: false,
     builder: (_) => const AlertDialog(
-      content: Row(children: [CircularProgressIndicator(), SizedBox(width: 20), Text('Gerando PDF…')]),
+      content: Row(children: [CircularProgressIndicator(), SizedBox(width: 20), Text('Gerando relatório…')]),
     ),
   );
-  Uint8List bytes;
+  Uint8List? bytesPdf;
+  String? caminhoXlsx;
+  final nomeBase = _nomeArquivo(obra.nome, rotulo);
   try {
-    bytes = await _emSegundoPlano(obra.nome, dados);
+    final pasta = Directory(p.join(Db.i.base.path, 'relatorios'));
+    await pasta.create(recursive: true);
+    if (excel) {
+      final nomeObra = obra.nome;
+      final b = await Isolate.run(() => montarXlsx(nomeObra, dados));
+      caminhoXlsx = p.join(pasta.path, '$nomeBase.xlsx');
+      await File(caminhoXlsx).writeAsBytes(b);
+    }
+    if (pdf) {
+      final b = await _emSegundoPlano(obra.nome, dados);
+      bytesPdf = b;
+      try {
+        await File(p.join(pasta.path, '$nomeBase.pdf')).writeAsBytes(b); // cópia guardada
+      } catch (_) {}
+    }
   } catch (e) {
     if (context.mounted) {
       Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro ao gerar PDF: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro ao gerar o relatório: $e')));
     }
     return;
   }
   if (!context.mounted) return;
   Navigator.pop(context);
 
-  // Guarda uma cópia no celular
-  final nomeArq = _nomeArquivo(obra.nome, dados.length == 1 ? dados.first.nome : 'Completo');
-  try {
-    final pasta = Directory(p.join(Db.i.base.path, 'relatorios'));
-    await pasta.create(recursive: true);
-    await File(p.join(pasta.path, nomeArq)).writeAsBytes(bytes);
-  } catch (_) {}
+  final b = bytesPdf;
+  if (b != null) {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => PdfTela(bytes: b, nomeArquivo: '$nomeBase.pdf', caminhoXlsx: caminhoXlsx)),
+    );
+  } else if (caminhoXlsx != null) {
+    await abrirXlsx(context, caminhoXlsx);
+  }
+}
 
-  if (!context.mounted) return;
-  await Navigator.push(
-    context,
-    MaterialPageRoute(builder: (_) => PdfTela(bytes: bytes, nomeArquivo: nomeArq)),
-  );
+/// No notebook abre no Excel; no celular, abre o compartilhar.
+Future<void> abrirXlsx(BuildContext context, String caminho) async {
+  try {
+    if (Platform.isWindows) {
+      if (!await launchUrl(Uri.file(caminho))) throw Exception('não abriu');
+    } else {
+      await Share.shareXFiles([
+        XFile(caminho, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+      ]);
+    }
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Excel salvo em $caminho')));
+    }
+  }
 }
 
 String _nomeArquivo(String obra, String area) {
   String limpo(String s) => s.replaceAll(RegExp(r'[\\/:*?"<>|]'), '').trim();
   final d = DateTime.now();
   final data = '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-  return 'Vistoria ${limpo(obra)} - ${limpo(area)} - $data.pdf';
+  return 'Vistoria ${limpo(obra)} - ${limpo(area)} - $data';
 }
 
 class PdfTela extends StatelessWidget {
   final Uint8List bytes;
   final String nomeArquivo;
-  const PdfTela({super.key, required this.bytes, required this.nomeArquivo});
+  /// Excel gerado junto (botão na barra para abrir/compartilhar).
+  final String? caminhoXlsx;
+  const PdfTela({super.key, required this.bytes, required this.nomeArquivo, this.caminhoXlsx});
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           title: const Text('Relatório'),
           actions: [
+            if (caminhoXlsx != null)
+              IconButton(
+                tooltip: 'Excel da lista',
+                icon: const Icon(Icons.table_chart_outlined),
+                onPressed: () => abrirXlsx(context, caminhoXlsx!),
+              ),
             IconButton(
               tooltip: 'Compartilhar',
               icon: const Icon(Icons.share),

@@ -9,6 +9,19 @@ const meses = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'o
 String dataCurta(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}/${meses[d.month - 1]}/${(d.year % 100).toString().padLeft(2, '0')}';
 
+/// Período da vistoria (primeira e última foto): "em 02/dez/26" ou "02/dez/26 a 05/dez/26".
+String periodoTexto(DateTime? inicio, DateTime? fim, {bool longo = false}) {
+  if (inicio == null || fim == null) return 'sem fotos';
+  final a = longo ? dataNumerica(inicio) : dataCurta(inicio);
+  final b = longo ? dataNumerica(fim) : dataCurta(fim);
+  if (a == b) return 'em $a';
+  return longo ? 'entre $a e $b' : '$a a $b';
+}
+
+/// 02/12/2026
+String dataNumerica(DateTime d) =>
+    '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
 /// Largura a partir da qual consideramos o Fold aberto.
 bool telaLarga(BuildContext context) => MediaQuery.sizeOf(context).width >= 700;
 

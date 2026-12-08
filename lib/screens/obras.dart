@@ -49,7 +49,7 @@ class _ObrasScreenState extends State<ObrasScreen> {
   }
 
   Future<void> _nova() async {
-    final nome = await pedirNome(context, titulo: 'Nova obra / condomínio', icone: Icons.apartment);
+    final nome = await pedirNome(context, titulo: 'Nova obra / imóvel', icone: Icons.apartment);
     if (nome == null) return;
     final id = await Db.i.criarObra(nome);
     await _abrir(id);
@@ -115,7 +115,7 @@ class _ObrasScreenState extends State<ObrasScreen> {
         else if (obras.isEmpty)
           const SliverToBoxAdapter(
             child: Vazio(Icons.apartment_rounded, 'Nenhuma obra ainda',
-                'Toque em "Nova obra" para cadastrar o condomínio\nque você vai vistoriar.'),
+                'Toque em "Nova obra" para cadastrar o imóvel\nque você vai vistoriar.'),
           )
         else ...[
           const SliverToBoxAdapter(child: TituloSecao('Obras')),

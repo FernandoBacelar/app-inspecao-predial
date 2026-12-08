@@ -40,7 +40,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: amostra-relatorio
-          path: build/amostra-relatorio.pdf
+          path: |
+            build/amostra-relatorio.pdf
+            build/amostra-relatorio.xlsx
           if-no-files-found: ignore
 
       - name: Compilar APK

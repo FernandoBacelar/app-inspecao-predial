@@ -32,6 +32,9 @@ class _ItemScreenState extends State<ItemScreen> {
   final _desc = TextEditingController();
   final _rec = TextEditingController();
   final _obs = TextEditingController();
+  final _resp = TextEditingController();
+  final _respFoco = FocusNode();
+  List<String> _responsaveis = const [];
   Timer? _timer;
   bool _excluido = false;
   final _picker = ImagePicker();
@@ -52,11 +55,14 @@ class _ItemScreenState extends State<ItemScreen> {
     _desc.text = it.descricao;
     _rec.text = it.recomendacao;
     _obs.text = it.observacao;
+    _resp.text = it.responsavel;
+    final resps = await Db.i.responsaveisUsados();
     if (!mounted) return;
     setState(() {
       _it = it;
       _amb = amb;
       _ids = ids;
+      _responsaveis = resps;
     });
     if (_novo && it.fotos.isEmpty && !_semCamera) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _foto(ImageSource.camera));
@@ -69,6 +75,8 @@ class _ItemScreenState extends State<ItemScreen> {
     _desc.dispose();
     _rec.dispose();
     _obs.dispose();
+    _resp.dispose();
+    _respFoco.dispose();
     super.dispose();
   }
 
@@ -78,6 +86,7 @@ class _ItemScreenState extends State<ItemScreen> {
     it.descricao = _desc.text;
     it.recomendacao = _rec.text;
     it.observacao = _obs.text;
+    it.responsavel = _resp.text;
     _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: 500), () => Db.i.salvarItem(it));
   }
@@ -95,6 +104,7 @@ class _ItemScreenState extends State<ItemScreen> {
     it.descricao = _desc.text.trim();
     it.recomendacao = _rec.text.trim();
     it.observacao = _obs.text.trim();
+    it.responsavel = _resp.text.trim();
     if (it.vazio) {
       await Db.i.excluirItem(it.id); // nada foi preenchido: não deixa item fantasma
     } else {
@@ -216,6 +226,19 @@ class _ItemScreenState extends State<ItemScreen> {
     _timer?.cancel();
     await Db.i.excluirItem(_itemId);
     if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _escolherData() async {
+    final it = _it!;
+    final hoje = DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      initialDate: it.dataProgramada ?? hoje,
+      firstDate: DateTime(hoje.year - 2),
+      lastDate: DateTime(hoje.year + 10),
+      helpText: 'Data programada de execução',
+    );
+    if (d != null) _set(() => it.dataProgramada = d);
   }
 
   Future<void> _prazoOutro() async {
@@ -457,6 +480,66 @@ class _ItemScreenState extends State<ItemScreen> {
             BotaoDitado(controller: _obs, onChanged: _mudou),
           ],
         ]),
+      ], extra: _opcional()),
+      const SizedBox(height: 12),
+      _secao(Icons.event_note_outlined, 'Execução', [
+        Text('Sai na lista do relatório e no Excel (não nas fichas de fotos). Em branco, o cliente preenche.',
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12.5)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          OutlinedButton.icon(
+            onPressed: _escolherData,
+            icon: const Icon(Icons.calendar_month_outlined),
+            label: Text(it.dataProgramada == null
+                ? 'Data programada'
+                : 'Programada: ${dataNumerica(it.dataProgramada!)}'),
+          ),
+          if (it.dataProgramada != null)
+            IconButton(
+              tooltip: 'Limpar data',
+              onPressed: () => _set(() => it.dataProgramada = null),
+              icon: const Icon(Icons.close_rounded),
+            ),
+        ]),
+        const SizedBox(height: 10),
+        RawAutocomplete<String>(
+          textEditingController: _resp,
+          focusNode: _respFoco,
+          optionsBuilder: (v) {
+            final t = v.text.trim().toLowerCase();
+            return _responsaveis.where((r) => r.toLowerCase().contains(t) && r.toLowerCase() != t);
+          },
+          onSelected: (_) => _mudou(),
+          fieldViewBuilder: (context, controller, foco, enviar) => TextField(
+            controller: controller,
+            focusNode: foco,
+            onChanged: (_) => _mudou(),
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Responsável',
+              hintText: 'Ex.: Síndico, Construtora, Zeladoria',
+              prefixIcon: Icon(Icons.person_outline),
+            ),
+          ),
+          optionsViewBuilder: (context, escolher, opcoes) => Align(
+            alignment: Alignment.topLeft,
+            child: Material(
+              elevation: 4,
+              borderRadius: BorderRadius.circular(12),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 220, maxWidth: 420),
+                child: ListView(
+                  padding: EdgeInsets.zero,
+                  shrinkWrap: true,
+                  children: [
+                    for (final o in opcoes)
+                      ListTile(dense: true, leading: const Icon(Icons.history, size: 18), title: Text(o), onTap: () => escolher(o)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ], extra: _opcional()),
     ];
   }
