@@ -37,9 +37,9 @@ void main() {
       return Foto(id: n, itemId: 1, numero: n, caminho: _fotoFalsa(dir, 'f$n', w, h, tom).path, criadoEm: agora);
     }
 
-    Item item(String d, String r, String c, String p, List<Foto> f, {bool piso = false, bool parede = false, bool teto = false}) =>
+    Item item(String d, String r, String c, String p, List<Foto> f, {bool piso = false, bool parede = false, bool teto = false, String obs = ''}) =>
         Item(id: n, ambienteId: 1, descricao: d, recomendacao: r, criticidade: c, prazo: p,
-            piso: piso, parede: parede, teto: teto, criadoEm: agora, fotos: f);
+            piso: piso, parede: parede, teto: teto, observacao: obs, criadoEm: agora, fotos: f);
 
     final areas = [
       RelArea('Subsolo 02', agora, [
@@ -48,7 +48,8 @@ void main() {
               'Mínima', '6 meses', [foto(900, 1200, 170)], teto: true),
           item('Infiltração na parede próxima à vaga 201, com manchas de umidade e desplacamento da pintura.',
               'Recomenda-se o tratamento da infiltração, impermeabilização, emassamento e pintura.',
-              'Média', '3 meses', [foto(1200, 900, 150), foto(1200, 900, 130)], parede: true),
+              'Média', '3 meses', [foto(1200, 900, 150), foto(1200, 900, 130)], parede: true,
+              obs: 'Acesso pela vaga 201; síndico informou que a mancha aparece em dias de chuva.'),
           item('Trincas no piso de concreto na rampa de acesso.', 'Recomenda-se o tratamento das trincas do piso.',
               'Crítica', '1 mês', [foto(1200, 900, 120)], piso: true),
         ]),

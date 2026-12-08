@@ -107,6 +107,8 @@ class Item {
   String recomendacao;
   String criticidade;
   String prazo;
+  /// Observações livres; saem na ficha do relatório quando preenchidas.
+  String observacao;
   final DateTime criadoEm;
   List<Foto> fotos;
 
@@ -120,6 +122,7 @@ class Item {
     this.recomendacao = '',
     this.criticidade = '',
     this.prazo = '',
+    this.observacao = '',
     required this.criadoEm,
     this.fotos = const [],
   });
@@ -127,7 +130,8 @@ class Item {
   bool get incompleto =>
       recomendacao.trim().isEmpty || criticidade.isEmpty || prazo.trim().isEmpty;
 
-  bool get vazio => descricao.trim().isEmpty && fotos.isEmpty && recomendacao.trim().isEmpty;
+  bool get vazio =>
+      descricao.trim().isEmpty && fotos.isEmpty && recomendacao.trim().isEmpty && observacao.trim().isEmpty;
 
   /// Campos que faltam, para mostrar ao usuário.
   List<String> get faltando => [
@@ -146,6 +150,7 @@ class Item {
         recomendacao: m['recomendacao'] as String,
         criticidade: m['criticidade'] as String,
         prazo: m['prazo'] as String,
+        observacao: (m['observacao'] as String?) ?? '',
         criadoEm: DateTime.fromMillisecondsSinceEpoch(m['criado_em'] as int),
       );
 }
@@ -234,14 +239,16 @@ class Db {
     }
     _db = await openDatabase(
       p.join(_base.path, 'inspecao.db'),
-      version: 2,
+      version: 3,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, v) async {
         await _criarV1(db);
         await _migrarV2(db);
+        await _migrarV3(db);
       },
       onUpgrade: (db, antiga, nova) async {
         if (antiga < 2) await _migrarV2(db);
+        if (antiga < 3) await _migrarV3(db);
       },
     );
   }
@@ -301,6 +308,11 @@ class Db {
       }
       await db.execute('CREATE UNIQUE INDEX idx_${t}_uuid ON $t(uuid)');
     }
+  }
+
+  /// v3: observações da patologia.
+  Future<void> _migrarV3(Database db) async {
+    await db.execute("ALTER TABLE itens ADD COLUMN observacao TEXT NOT NULL DEFAULT ''");
   }
 
   int get _agora => DateTime.now().millisecondsSinceEpoch;
@@ -471,6 +483,7 @@ class Db {
           'recomendacao': it.recomendacao,
           'criticidade': it.criticidade,
           'prazo': it.prazo,
+          'observacao': it.observacao,
           'atualizado_em': _agora,
         },
         where: 'id=?',
@@ -618,9 +631,9 @@ class Db {
           FROM ambientes a JOIN areas p ON p.id = a.area_id ORDER BY a.uuid'''),
       // itens vazios (recém-criados, sem nada) não vão para a nuvem
       'itens': await q('''SELECT i.uuid, p.uuid AS pai, i.descricao, i.piso, i.parede, i.teto, i.recomendacao,
-            i.criticidade, i.prazo, i.criado_em, i.atualizado_em, i.excluido
+            i.criticidade, i.prazo, i.observacao, i.criado_em, i.atualizado_em, i.excluido
           FROM itens i JOIN ambientes p ON p.id = i.ambiente_id
-          WHERE NOT (i.excluido = 0 AND TRIM(i.descricao) = '' AND TRIM(i.recomendacao) = ''
+          WHERE NOT (i.excluido = 0 AND TRIM(i.descricao) = '' AND TRIM(i.recomendacao) = '' AND TRIM(i.observacao) = ''
             AND NOT EXISTS(SELECT 1 FROM fotos f WHERE f.item_id = i.id AND f.excluido = 0))
           ORDER BY i.uuid'''),
       'fotos': await q('''SELECT f.uuid, p.uuid AS pai, f.numero, f.criado_em, f.atualizado_em, f.excluido
@@ -652,7 +665,8 @@ class Db {
             if (paiId == null) continue; // pai desconhecido: ignora
           }
           final dados = <String, Object?>{
-            for (final c in campos) c: r[c],
+            for (final c in campos)
+              if (r.containsKey(c)) c: r[c], // versões anteriores não têm todos os campos
             'atualizado_em': r['atualizado_em'],
             'excluido': r['excluido'],
             if (colunaPai != null) colunaPai: paiId,
@@ -675,7 +689,7 @@ class Db {
       await mesclar('areas', 'obras', 'obra_id', ['nome', 'data']);
       await mesclar('ambientes', 'areas', 'area_id', ['nome', 'sem_patologias']);
       await mesclar('itens', 'ambientes', 'ambiente_id',
-          ['descricao', 'piso', 'parede', 'teto', 'recomendacao', 'criticidade', 'prazo']);
+          ['descricao', 'piso', 'parede', 'teto', 'recomendacao', 'criticidade', 'prazo', 'observacao']);
       await mesclar('fotos', 'itens', 'item_id', ['numero'], extrasNovo: (r, itemId) async {
         final o = await x.rawQuery('''SELECT ar.obra_id FROM itens i JOIN ambientes am ON am.id = i.ambiente_id
             JOIN areas ar ON ar.id = am.area_id WHERE i.id = ?''', [itemId]);
