@@ -646,7 +646,7 @@ pw.Widget _ficha(RelArea area, RelAmbiente amb, Item it, List<Foto> fotos, _Cach
       ),
       // Textos
       pw.SizedBox(
-        height: 92,
+        height: it.observacao.trim().isEmpty ? 92 : 122,
         child: pw.Padding(
           padding: const pw.EdgeInsets.fromLTRB(8, 6, 8, 4),
           child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
@@ -657,6 +657,12 @@ pw.Widget _ficha(RelArea area, RelAmbiente amb, Item it, List<Foto> fotos, _Cach
             rotulo('RECOMENDAÇÃO TÉCNICA'),
             pw.SizedBox(height: 1.5),
             _t(it.recomendacao.isEmpty ? '-' : it.recomendacao, tam: 7.6, maxLinhas: 3, cor: _marinho),
+            if (it.observacao.trim().isNotEmpty) ...[
+              pw.SizedBox(height: 5),
+              rotulo('OBSERVAÇÕES'),
+              pw.SizedBox(height: 1.5),
+              _t(it.observacao.trim(), tam: 7.2, maxLinhas: 2, italico: true),
+            ],
           ]),
         ),
       ),

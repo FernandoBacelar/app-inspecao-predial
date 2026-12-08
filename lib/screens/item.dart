@@ -37,6 +37,7 @@ class _ItemScreenState extends State<ItemScreen> {
   bool _trocando = false;
   final _desc = TextEditingController();
   final _rec = TextEditingController();
+  final _obs = TextEditingController();
   Timer? _timer;
   bool _excluido = false;
   /// A IA ajudou neste item: a versão final vai para a biblioteca que aprende.
@@ -63,6 +64,7 @@ class _ItemScreenState extends State<ItemScreen> {
     final ids = await Db.i.idsItens(it.ambienteId);
     _desc.text = it.descricao;
     _rec.text = it.recomendacao;
+    _obs.text = it.observacao;
     if (!mounted) return;
     setState(() {
       _it = it;
@@ -80,6 +82,7 @@ class _ItemScreenState extends State<ItemScreen> {
     _timer?.cancel();
     _desc.dispose();
     _rec.dispose();
+    _obs.dispose();
     super.dispose();
   }
 
@@ -88,6 +91,7 @@ class _ItemScreenState extends State<ItemScreen> {
     if (it == null) return;
     it.descricao = _desc.text;
     it.recomendacao = _rec.text;
+    it.observacao = _obs.text;
     _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: 500), () => Db.i.salvarItem(it));
   }
@@ -104,6 +108,7 @@ class _ItemScreenState extends State<ItemScreen> {
     await Ditado.i.parar();
     it.descricao = _desc.text.trim();
     it.recomendacao = _rec.text.trim();
+    it.observacao = _obs.text.trim();
     if (it.vazio) {
       await Db.i.excluirItem(it.id); // nada foi preenchido: não deixa item fantasma
     } else {
@@ -253,6 +258,7 @@ class _ItemScreenState extends State<ItemScreen> {
     _timer?.cancel();
     it.descricao = _desc.text;
     it.recomendacao = _rec.text;
+    it.observacao = _obs.text;
     await Db.i.salvarItem(it);
     unawaited(FilaIA.i.pedir(it.id));
   }
@@ -724,6 +730,25 @@ class _ItemScreenState extends State<ItemScreen> {
             selected: prazoCustom,
             onSelected: (_) => _prazoOutro(),
           ),
+        ]),
+      ], extra: _opcional()),
+      const SizedBox(height: 12),
+      _secao(Icons.sticky_note_2_outlined, 'Observações', [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: TextField(
+              controller: _obs,
+              onChanged: (_) => _mudou(),
+              minLines: 2,
+              maxLines: 6,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(hintText: 'Sai no relatório, abaixo da recomendação'),
+            ),
+          ),
+          if (Ditado.disponivel) ...[
+            const SizedBox(width: 8),
+            BotaoDitado(controller: _obs, onChanged: _mudou),
+          ],
         ]),
       ], extra: _opcional()),
     ];

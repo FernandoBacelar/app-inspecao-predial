@@ -126,6 +126,9 @@ Future<SugestaoIA> analisarItem(int itemId, {List<int>? fotos}) async {
     ..writeln()
     ..writeln('Local: área "${area.nome}", ambiente "${amb.nome}".')
     ..writeln(ditado.isEmpty ? 'Ditado: (nenhum)' : 'Ditado do engenheiro: "$ditado"')
+    ..writeln(it.observacao.trim().isEmpty
+        ? ''
+        : 'Observações do engenheiro (contexto; não repita na descrição): "${it.observacao.trim()}"')
     ..writeln(imagens.isEmpty ? 'Fotos: nenhuma (use só o ditado).' : 'Fotos: ${imagens.length} em anexo.');
   if (exemplos.isNotEmpty) {
     texto
