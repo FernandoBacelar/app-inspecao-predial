@@ -439,6 +439,12 @@ class Db {
     return itens;
   }
 
+  /// Ids das patologias de um ambiente, na ordem da lista (para Anterior/Próxima).
+  Future<List<int>> idsItens(int ambienteId) async => (await _db.query('itens',
+          columns: ['id'], where: 'ambiente_id=? AND excluido=0', whereArgs: [ambienteId], orderBy: 'criado_em ASC'))
+      .map((r) => r['id'] as int)
+      .toList();
+
   Future<Item> item(int id) async {
     final it = Item.fromMap((await _db.query('itens', where: 'id=?', whereArgs: [id])).first);
     it.fotos = await fotos(id);

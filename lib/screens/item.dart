@@ -23,6 +23,12 @@ class ItemScreen extends StatefulWidget {
 class _ItemScreenState extends State<ItemScreen> {
   Item? _it;
   Ambiente? _amb;
+  /// Patologia mostrada agora (Anterior/Próxima troca sem sair da tela).
+  late int _itemId = widget.itemId;
+  late bool _novo = widget.novo;
+  /// Patologias do ambiente, na ordem da lista.
+  List<int> _ids = const [];
+  bool _trocando = false;
   final _desc = TextEditingController();
   final _rec = TextEditingController();
   Timer? _timer;
@@ -39,16 +45,18 @@ class _ItemScreenState extends State<ItemScreen> {
   }
 
   Future<void> _carregar() async {
-    final it = await Db.i.item(widget.itemId);
+    final it = await Db.i.item(_itemId);
     final amb = await Db.i.ambiente(it.ambienteId);
+    final ids = await Db.i.idsItens(it.ambienteId);
     _desc.text = it.descricao;
     _rec.text = it.recomendacao;
     if (!mounted) return;
     setState(() {
       _it = it;
       _amb = amb;
+      _ids = ids;
     });
-    if (widget.novo && it.fotos.isEmpty && !_semCamera) {
+    if (_novo && it.fotos.isEmpty && !_semCamera) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _foto(ImageSource.camera));
     }
   }
@@ -87,6 +95,79 @@ class _ItemScreenState extends State<ItemScreen> {
     } else {
       await Db.i.salvarItem(it);
     }
+  }
+
+  /// Salva a patologia atual e mostra outra do mesmo ambiente.
+  Future<void> _irPara(int? id, {bool nova = false}) async {
+    final it = _it;
+    if (it == null || _trocando) return;
+    _trocando = true;
+    try {
+      await _finalizar();
+      final destino = nova ? await Db.i.criarItem(it.ambienteId) : id;
+      if (destino == null || !mounted) return;
+      setState(() {
+        _itemId = destino;
+        _novo = nova;
+        _it = null;
+        _excluido = false;
+        _trocar();
+      });
+      await _carregar();
+    } finally {
+      _trocando = false;
+    }
+  }
+
+  /// Hook para zerar estados extras ao trocar de patologia.
+  void _trocar() {}
+
+  Widget _barraNavegacao() {
+    final i = _ids.indexOf(_itemId);
+    final anterior = i > 0 ? _ids[i - 1] : null;
+    final proxima = i >= 0 && i < _ids.length - 1 ? _ids[i + 1] : null;
+    final largo = MediaQuery.sizeOf(context).width >= 600;
+    Widget lado(IconData icone, String texto, VoidCallback? acao, {bool direita = false}) => largo
+        ? (direita
+            ? OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 54)),
+                onPressed: acao,
+                icon: Icon(icone),
+                label: Text(texto),
+                iconAlignment: IconAlignment.end,
+              )
+            : OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 54)),
+                onPressed: acao,
+                icon: Icon(icone),
+                label: Text(texto),
+              ))
+        : IconButton.outlined(
+            tooltip: texto,
+            style: IconButton.styleFrom(minimumSize: const Size(54, 54)),
+            onPressed: acao,
+            icon: Icon(icone),
+          );
+    return Row(children: [
+      lado(Icons.chevron_left_rounded, 'Anterior', anterior == null ? null : () => _irPara(anterior)),
+      const SizedBox(width: 8),
+      Expanded(
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(54),
+            backgroundColor: Cores.marinho,
+          ),
+          onPressed: () => Navigator.maybePop(context),
+          icon: const Icon(Icons.check_rounded),
+          label: Text(i < 0 ? 'Concluir' : 'Concluir · ${i + 1} de ${_ids.length}',
+              style: const TextStyle(fontSize: 16)),
+        ),
+      ),
+      const SizedBox(width: 8),
+      proxima != null
+          ? lado(Icons.chevron_right_rounded, 'Próxima', () => _irPara(proxima), direita: true)
+          : lado(Icons.add_rounded, 'Nova patologia', () => _irPara(null, nova: true), direita: true),
+    ]);
   }
 
   Future<void> _foto(ImageSource fonte) async {
@@ -128,7 +209,7 @@ class _ItemScreenState extends State<ItemScreen> {
     if (!await confirmar(context, 'Excluir esta patologia?', 'As fotos dela também serão apagadas.')) return;
     _excluido = true;
     _timer?.cancel();
-    await Db.i.excluirItem(widget.itemId);
+    await Db.i.excluirItem(_itemId);
     if (mounted) Navigator.pop(context);
   }
 
@@ -379,20 +460,12 @@ class _ItemScreenState extends State<ItemScreen> {
         bottomNavigationBar: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(54),
-                backgroundColor: Cores.marinho,
-              ),
-              onPressed: () => Navigator.maybePop(context),
-              icon: const Icon(Icons.check_rounded),
-              label: const Text('Concluir', style: TextStyle(fontSize: 16)),
-            ),
+            child: _barraNavegacao(),
           ),
         ),
         body: it == null
             ? const Center(child: CircularProgressIndicator())
-            : LayoutBuilder(builder: (context, c) {
+            : LayoutBuilder(key: ValueKey(_itemId), builder: (context, c) {
                 if (c.maxWidth >= 700) {
                   // Fold aberto: duas colunas
                   return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
