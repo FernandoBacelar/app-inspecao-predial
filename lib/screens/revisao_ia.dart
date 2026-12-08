@@ -8,6 +8,7 @@ import '../ia/fila.dart';
 import '../ia/gemini.dart';
 import '../ia/textos.dart';
 import '../report/gerar.dart';
+import '../report/selecao.dart';
 import '../tema.dart';
 import '../widgets/comum.dart';
 import 'ia_config.dart';
@@ -18,7 +19,9 @@ import 'item.dart';
 class RevisaoIAScreen extends StatefulWidget {
   final int obraId;
   final List<int> areaIds;
-  const RevisaoIAScreen({super.key, required this.obraId, required this.areaIds});
+  /// Relatório que estava sendo gerado (volta para ele no fim); sem ele, abre a seleção.
+  final ({Map<int, Set<int>> selecao, String rotulo, bool pdf, bool excel})? relatorio;
+  const RevisaoIAScreen({super.key, required this.obraId, required this.areaIds, this.relatorio});
 
   @override
   State<RevisaoIAScreen> createState() => _RevisaoIAScreenState();
@@ -229,7 +232,21 @@ class _RevisaoIAScreenState extends State<RevisaoIAScreen> {
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54), backgroundColor: Cores.marinho),
             onPressed: itens == null
                 ? null
-                : () => gerarRelatorio(context, obraId: widget.obraId, areaIds: widget.areaIds, oferecerIA: false),
+                : () {
+                    final r = widget.relatorio;
+                    if (r == null) {
+                      abrirRelatorio(context,
+                          obraId: widget.obraId, areaId: widget.areaIds.length == 1 ? widget.areaIds.first : null);
+                    } else {
+                      gerarRelatorio(context,
+                          obraId: widget.obraId,
+                          selecao: r.selecao,
+                          rotulo: r.rotulo,
+                          pdf: r.pdf,
+                          excel: r.excel,
+                          oferecerIA: false);
+                    }
+                  },
             icon: const Icon(Icons.picture_as_pdf_rounded),
             label: const Text('Gerar relatório', style: TextStyle(fontSize: 16)),
           ),
