@@ -50,6 +50,7 @@ jobs:
       - name: Compilar APK
         run: >
           flutter build apk --release
+          --target-platform android-arm64
           --build-name=2.0.${{ github.run_number }}
           --build-number=${{ github.run_number }}
           --dart-define=GOOGLE_CLIENT_ID=${{ vars.GOOGLE_CLIENT_ID }}
@@ -80,7 +81,26 @@ jobs:
 
             Celular (Fold): https://github.com/${{ github.repository }}/releases/download/v2.0.${{ github.run_number }}/inspecao-predial-ia.apk
             Notebook (Windows): https://github.com/${{ github.repository }}/releases/download/v2.0.${{ github.run_number }}/inspecao-predial-ia-windows.zip
+
+            Link fixo (sempre a v2 mais nova): https://github.com/${{ github.repository }}/releases/download/v2-atual/inspecao-predial-ia.apk
           files: inspecao-predial-ia.apk
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+
+      # Link fixo: o release "v2-atual" recebe sempre o APK mais novo (mesmo nome de arquivo)
+      - name: Atualizar link fixo da v2
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2-atual
+          name: Inspeção IA - versão atual (link fixo)
+          body: |
+            Sempre a versão mais nova da v2 experimental (com IA). Instala ao lado da v1, sem mexer nela.
+
+            Celular: https://github.com/${{ github.repository }}/releases/download/v2-atual/inspecao-predial-ia.apk
+            Notebook: https://github.com/${{ github.repository }}/releases/download/v2-atual/inspecao-predial-ia-windows.zip
+          files: inspecao-predial-ia.apk
+          overwrite_files: true
           prerelease: true
           make_latest: false
 
@@ -121,5 +141,15 @@ jobs:
         with:
           tag_name: v2.0.${{ github.run_number }}
           files: inspecao-predial-ia-windows.zip
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+
+      - name: Atualizar link fixo da v2 (Windows)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2-atual
+          files: inspecao-predial-ia-windows.zip
+          overwrite_files: true
           prerelease: true
           make_latest: false
