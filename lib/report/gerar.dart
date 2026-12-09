@@ -155,6 +155,90 @@ Future<void> abrirXlsx(BuildContext context, String caminho) async {
   }
 }
 
+/// Pergunta o formato (PDF e/ou Excel) e gera o relatório da reinspeção.
+Future<void> pedirRelatorioReinspecao(BuildContext context, int reinspId) async {
+  var pdf = true, excel = false;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        icon: const Icon(Icons.fact_check_outlined, size: 32),
+        title: const Text('Relatório da reinspeção'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          CheckboxListTile(
+            value: pdf,
+            onChanged: (v) => set(() => pdf = v ?? false),
+            title: const Text('PDF'),
+            subtitle: const Text('Resumo, lista e fotos de antes e depois'),
+            secondary: const Icon(Icons.picture_as_pdf_outlined),
+          ),
+          CheckboxListTile(
+            value: excel,
+            onChanged: (v) => set(() => excel = v ?? false),
+            title: const Text('Excel'),
+            subtitle: const Text('Só a lista, com a situação de cada patologia'),
+            secondary: const Icon(Icons.table_chart_outlined),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: pdf || excel ? () => Navigator.pop(ctx, true) : null, child: const Text('Gerar')),
+        ],
+      ),
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+
+  showDialog(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const AlertDialog(
+      content: Row(children: [CircularProgressIndicator(), SizedBox(width: 20), Text('Gerando relatório…')]),
+    ),
+  );
+  Uint8List? bytesPdf;
+  String? caminhoXlsx;
+  var nomeBase = '';
+  try {
+    final r = await Db.i.reinspecao(reinspId);
+    final obra = (await Db.i.obra(r.obraId)).nome;
+    final entradas = await Db.i.entradasReinspecao(reinspId);
+    final nome = r.nome;
+    nomeBase = _nomeArquivo(obra, nome).replaceFirst('Vistoria ', 'Reinspecao ');
+    final pasta = Directory(p.join(Db.i.base.path, 'relatorios'));
+    await pasta.create(recursive: true);
+    if (excel) {
+      final b = await Isolate.run(() => montarXlsxReinspecao(obra, nome, entradas));
+      caminhoXlsx = p.join(pasta.path, '$nomeBase.xlsx');
+      await File(caminhoXlsx).writeAsBytes(b);
+    }
+    if (pdf) {
+      final b = await Isolate.run(() => montarPdfReinspecao(obra, nome, entradas));
+      bytesPdf = b;
+      try {
+        await File(p.join(pasta.path, '$nomeBase.pdf')).writeAsBytes(b);
+      } catch (_) {}
+    }
+  } catch (e) {
+    if (context.mounted) {
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro ao gerar o relatório: $e')));
+    }
+    return;
+  }
+  if (!context.mounted) return;
+  Navigator.pop(context);
+  final b = bytesPdf;
+  if (b != null) {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => PdfTela(bytes: b, nomeArquivo: '$nomeBase.pdf', caminhoXlsx: caminhoXlsx)),
+    );
+  } else if (caminhoXlsx != null) {
+    await abrirXlsx(context, caminhoXlsx);
+  }
+}
+
 String _nomeArquivo(String obra, String area) {
   String limpo(String s) => s.replaceAll(RegExp(r'[\\/:*?"<>|]'), '').trim();
   final d = DateTime.now();

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:inspecao_predial_ia/db.dart';
 import 'package:inspecao_predial_ia/exif.dart';
+import 'package:inspecao_predial_ia/marcacao.dart';
 import 'package:inspecao_predial_ia/report/pdf_relatorio.dart';
 import 'package:inspecao_predial_ia/report/xlsx_relatorio.dart';
 import 'package:inspecao_predial_ia/report/texto_pdf.dart';
@@ -52,11 +53,16 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('insp');
     final agora = DateTime(2026, 12, 6);
     var n = 0;
-    Foto foto(int w, int h, int tom) {
+    Foto foto(int w, int h, int tom, {String marcas = ''}) {
       n++;
       return Foto(id: n, itemId: 1, numero: n, caminho: _fotoFalsa(dir, 'f$n', w, h, tom).path,
-          criadoEm: agora.add(Duration(days: n ~/ 3, hours: n)));
+          criadoEm: agora.add(Duration(days: n ~/ 3, hours: n)), marcacoes: marcas);
     }
+    final marcasExemplo = gravarMarcas([
+      Marca(TipoMarca.seta, 'vermelho', [0.85, 0.15, 0.55, 0.45]),
+      Marca(TipoMarca.circulo, 'amarelo', [0.3, 0.55, 0.7, 0.9]),
+      Marca(TipoMarca.texto, 'branco', [0.08, 0.08], texto: 'Trinca'),
+    ]);
 
     Item item(String d, String r, String c, String p, List<Foto> f, {bool piso = false, bool parede = false, bool teto = false, String obs = '', String resp = '', DateTime? prog}) =>
         Item(id: n, ambienteId: 1, descricao: d, recomendacao: r, criticidade: c, prazo: p,
@@ -73,7 +79,7 @@ void main() {
               resp: 'Zeladoria', prog: DateTime(2027, 1, 15),
               obs: 'Acesso pela vaga 201; síndico informou que a mancha aparece em dias de chuva.'),
           item('Trincas no piso de concreto na rampa de acesso.', 'Recomenda-se o tratamento das trincas do piso.',
-              'Crítica', '1 mês', [foto(1200, 900, 120)], piso: true),
+              'Crítica', '1 mês', [foto(1200, 900, 120, marcas: marcasExemplo)], piso: true),
         ]),
         RelAmbiente('Hall elevadores', true, []),
         RelAmbiente('Casa de bombas', false, [
@@ -97,6 +103,55 @@ void main() {
     final zip = ZipDecoder().decodeBytes(xlsx);
     expect(zip.findFile('xl/worksheets/sheet1.xml'), isNotNull);
     await File('build/amostra-relatorio.xlsx').writeAsBytes(xlsx);
+
+    // ---------- Reinspeção: 4 situações, fotos novas (uma marcada)
+    final its = areas.first.ambientes.expand((a) => a.itens).toList();
+    final entradas = [
+      EntradaReinsp(area: 'Subsolo 02', ambiente: 'Estacionamento', item: its[0], situacao: 'Corrigida',
+          observacao: 'Fissura tratada e pintura refeita.', fotosNovas: [
+        Foto(id: 101, itemId: 1, numero: 1, caminho: _fotoFalsa(dir, 'r1', 900, 1200, 200).path,
+            criadoEm: DateTime(2027, 3, 10), reinsp: true),
+      ]),
+      EntradaReinsp(area: 'Subsolo 02', ambiente: 'Estacionamento', item: its[1], situacao: 'Parcial',
+          observacao: 'Pintura refeita, mas a mancha de umidade voltou no rodapé.', fotosNovas: [
+        Foto(id: 102, itemId: 2, numero: 2, caminho: _fotoFalsa(dir, 'r2', 1200, 900, 140).path,
+            criadoEm: DateTime(2027, 3, 11), reinsp: true, marcacoes: marcasExemplo),
+      ]),
+      EntradaReinsp(area: 'Subsolo 02', ambiente: 'Estacionamento', item: its[2], situacao: 'Pendente',
+          observacao: 'Nenhuma intervenção.'),
+      EntradaReinsp(area: 'Subsolo 02', ambiente: 'Casa de bombas', item: its[3], situacao: 'Não verificada',
+          observacao: 'Casa de bombas fechada no dia.'),
+    ];
+    final pdfR = await montarPdfReinspecao('Villaggio Del Mare', 'Reinspeção 1 - mar/2027', entradas);
+    expect(RegExp(r'/Subtype\s*/Image').hasMatch(latin1.decode(pdfR)), isTrue);
+    await File('build/amostra-reinspecao.pdf').writeAsBytes(pdfR);
+    final xlsxR = montarXlsxReinspecao('Villaggio Del Mare', 'Reinspeção 1 - mar/2027', entradas);
+    expect(ZipDecoder().decodeBytes(xlsxR).findFile('xl/worksheets/sheet1.xml'), isNotNull);
+    await File('build/amostra-reinspecao.xlsx').writeAsBytes(xlsxR);
+    await dir.delete(recursive: true);
+  });
+
+  test('marcações: gravar/ler e desenhar na foto', () async {
+    final dir = await Directory.systemTemp.createTemp('marca');
+    final f = _fotoFalsa(dir, 'm', 1200, 900, 200);
+    final json = gravarMarcas([
+      Marca(TipoMarca.seta, 'vermelho', [0.1, 0.1, 0.5, 0.5]),
+      Marca(TipoMarca.retangulo, 'amarelo', [0.6, 0.6, 0.9, 0.9]),
+      Marca(TipoMarca.livre, 'branco', [0.1, 0.9, 0.2, 0.8, 0.3, 0.9]),
+      Marca(TipoMarca.circulo, 'vermelho', [0.6, 0.1, 0.9, 0.4]),
+      Marca(TipoMarca.texto, 'vermelho', [0.05, 0.7], texto: 'Infiltração'),
+    ]);
+    expect(lerMarcas(json).length, 5);
+    expect(lerMarcas(''), isEmpty);
+    expect(lerMarcas('lixo'), isEmpty);
+    final orig = f.readAsBytesSync();
+    expect(aplicarMarcacoes(orig, ''), same(orig));
+    final saida = aplicarMarcacoes(orig, json);
+    final im = img.decodeJpg(saida)!;
+    expect(im.width, 1200);
+    // meio da seta (0.3, 0.3) tem que estar vermelho
+    final px = im.getPixel(360, 270);
+    expect(px.r > 150 && px.g < 110 && px.b < 110, isTrue, reason: 'cor no meio da seta: $px');
     await dir.delete(recursive: true);
   });
 }

@@ -45,6 +45,8 @@ jobs:
           path: |
             build/amostra-relatorio.pdf
             build/amostra-relatorio.xlsx
+            build/amostra-reinspecao.pdf
+            build/amostra-reinspecao.xlsx
           if-no-files-found: ignore
 
       - name: Compilar APK

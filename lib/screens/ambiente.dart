@@ -1,11 +1,10 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../db.dart';
 import '../ia/fila.dart';
 import '../tema.dart';
 import '../widgets/comum.dart';
+import '../widgets/foto_marcada.dart';
 import 'ia_conferencia.dart';
 import 'ia_lote.dart';
 import 'item.dart';
@@ -273,7 +272,7 @@ class _CartaoPatologia extends StatelessWidget {
                       color: cs.surfaceContainerHighest,
                       child: Icon(Icons.no_photography_outlined, size: 40, color: cs.outline),
                     )
-                  : Image.file(File(it.fotos.first.caminho), fit: BoxFit.cover, cacheWidth: 700),
+                  : FotoComMarcas(it.fotos.first, cacheWidth: 700),
               // degradê para dar leitura às etiquetas
               const DecoratedBox(
                 decoration: BoxDecoration(

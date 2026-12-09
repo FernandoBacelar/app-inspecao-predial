@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../db.dart';
+import '../marcacao.dart';
 import 'biblioteca.dart';
 import 'gemini.dart';
 
@@ -74,6 +75,8 @@ Regras:
 - "prazo": um destes: Imediato, 1 mês, 3 meses, 6 meses, 12 meses. Coerente com a criticidade.
 - "observacao": só se precisar avisar algo (foto pouco nítida, dúvida, conferir no local);
   senão, deixe vazio.
+- Setas, círculos, retângulos, traços e textos coloridos desenhados sobre as fotos foram
+  feitos pelo engenheiro para apontar a patologia: concentre a análise nesses pontos.
 - Se as fotos não mostrarem patologia clara, diga isso na observação e faça a melhor
   sugestão possível com o que houver.
 ''';
@@ -104,8 +107,7 @@ Future<SugestaoIA> analisarItem(int itemId, {List<int>? fotos}) async {
   final imagens = <List<int>>[];
   for (final f in escolhidas) {
     if (imagens.length >= maxFotosIA) break;
-    final arq = File(f.caminho);
-    if (await arq.exists()) imagens.add(await arq.readAsBytes());
+    if (await File(f.caminho).exists()) imagens.add(await lerFotoComMarcas(f.caminho, f.marcacoes));
   }
   final ditado = it.descricao.trim();
   if (imagens.isEmpty && ditado.isEmpty) {

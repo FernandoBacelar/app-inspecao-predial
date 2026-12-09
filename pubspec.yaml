@@ -30,12 +30,12 @@ dependencies:
   sqlite3_flutter_libs: ^0.5.24
   share_plus: ^10.1.4
   archive: any
+  image: ^4.2.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
-  image: ^4.2.0
 
 flutter:
   uses-material-design: true

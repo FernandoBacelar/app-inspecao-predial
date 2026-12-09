@@ -6,6 +6,7 @@ import '../tema.dart';
 import '../widgets/comum.dart';
 import 'ambientes.dart';
 import 'parecer.dart';
+import 'reinspecao.dart';
 import 'revisao_ia.dart';
 
 const sugestoesArea = [
@@ -190,6 +191,22 @@ class _AreasScreenState extends State<AreasScreen> {
               child: _BotaoRelatorio(onTap: _relatorioObra),
             ),
           ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: _BotaoRelatorio(
+                icone: Icons.fact_check_rounded,
+                cor: Cores.verde,
+                titulo: 'Reinspeção',
+                texto: 'Voltar ao imóvel e conferir o que foi corrigido',
+                onTap: () async {
+                  await Navigator.push(
+                      context, MaterialPageRoute(builder: (_) => ReinspecoesScreen(obraId: widget.obraId)));
+                  _carregar();
+                },
+              ),
+            ),
+          ),
           const SliverToBoxAdapter(child: TituloSecao('Áreas vistoriadas')),
           ListaCartoes(
             quantidade: areas.length,
@@ -224,7 +241,17 @@ class _AreasScreenState extends State<AreasScreen> {
 
 class _BotaoRelatorio extends StatelessWidget {
   final VoidCallback onTap;
-  const _BotaoRelatorio({required this.onTap});
+  final IconData icone;
+  final Color cor;
+  final String titulo;
+  final String texto;
+  const _BotaoRelatorio({
+    required this.onTap,
+    this.icone = Icons.picture_as_pdf_rounded,
+    this.cor = Cores.vermelho,
+    this.titulo = 'Relatório',
+    this.texto = 'Escolher áreas ou ambientes e gerar PDF e/ou Excel',
+  });
 
   @override
   Widget build(BuildContext context) => Card(
@@ -234,12 +261,12 @@ class _BotaoRelatorio extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(children: [
-              const CaixaIcone(Icons.picture_as_pdf_rounded, Cores.vermelho, tamanho: 48),
+              CaixaIcone(icone, cor, tamanho: 48),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Relatório', style: Theme.of(context).textTheme.titleMedium),
-                  Text('Escolher áreas ou ambientes e gerar PDF e/ou Excel',
+                  Text(titulo, style: Theme.of(context).textTheme.titleMedium),
+                  Text(texto,
                       style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13)),
                 ]),
               ),

@@ -13,6 +13,7 @@ import '../ia/textos.dart';
 import '../tema.dart';
 import '../widgets/comum.dart';
 import '../widgets/ditado.dart';
+import '../widgets/foto_marcada.dart';
 import 'ia_config.dart';
 
 /// Captura e edição de uma patologia: fotos, ditado, Piso/Parede/Teto,
@@ -227,11 +228,14 @@ class _ItemScreenState extends State<ItemScreen> {
   Future<void> _verFoto(Foto f) async {
     final apagar = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(builder: (_) => _FotoTela(f)),
+      MaterialPageRoute(builder: (_) => FotoTela(f)),
     );
+    if (!mounted) return;
     if (apagar == true) {
       await Db.i.excluirFoto(f);
       setState(() => _it!.fotos = _it!.fotos.where((x) => x.id != f.id).toList());
+    } else {
+      setState(() {}); // pode ter ganho marcação
     }
   }
 
@@ -577,28 +581,7 @@ class _ItemScreenState extends State<ItemScreen> {
           for (final f in it.fotos)
             Padding(
               padding: const EdgeInsets.only(right: 10),
-              child: GestureDetector(
-                onTap: () => _verFoto(f),
-                child: Hero(
-                  tag: 'foto_${f.id}',
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(22),
-                    child: Stack(children: [
-                      Image.file(File(f.caminho), width: 150, height: 150, fit: BoxFit.cover, cacheWidth: 450),
-                      Positioned(
-                        left: 8,
-                        bottom: 8,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)),
-                          child: Text('Nº ${f.numero}',
-                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                        ),
-                      ),
-                    ]),
-                  ),
-                ),
-              ),
+              child: MiniaturaFoto(f, onTap: () => _verFoto(f)),
             ),
         ],
       ),
@@ -929,34 +912,6 @@ class _Alternador extends StatelessWidget {
       ),
     );
   }
-}
-
-class _FotoTela extends StatelessWidget {
-  final Foto f;
-  const _FotoTela(this.f);
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: Colors.black,
-        appBar: AppBar(
-          backgroundColor: Colors.black,
-          foregroundColor: Colors.white,
-          title: Text('Foto nº ${f.numero}'),
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () async {
-                if (await confirmar(context, 'Apagar foto nº ${f.numero}?', 'A foto será apagada do celular.')) {
-                  if (context.mounted) Navigator.pop(context, true);
-                }
-              },
-            ),
-          ],
-        ),
-        body: InteractiveViewer(
-          child: Center(child: Hero(tag: 'foto_${f.id}', child: Image.file(File(f.caminho)))),
-        ),
-      );
 }
 
 extension on String {

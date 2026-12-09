@@ -84,11 +84,29 @@ class Ambiente {
 
 class Foto {
   final int id;
+  /// Patologia dona da foto; numa foto de reinspeção, o registro da reinspeção.
   final int itemId;
   final int numero;
   final String caminho;
   final DateTime criadoEm;
-  Foto({required this.id, required this.itemId, required this.numero, required this.caminho, required this.criadoEm});
+  /// Marcações desenhadas por cima (JSON, ver marcacao.dart). A foto em si nunca muda.
+  String marcacoes;
+  /// Foto tirada numa reinspeção (tabela reinsp_fotos).
+  final bool reinsp;
+  Foto({
+    required this.id,
+    required this.itemId,
+    required this.numero,
+    required this.caminho,
+    required this.criadoEm,
+    this.marcacoes = '',
+    this.reinsp = false,
+  });
+
+  bool get marcada => marcacoes.trim().isNotEmpty && marcacoes.trim() != '[]';
+
+  /// Rótulo do número: "3" (vistoria) ou "R3" (reinspeção).
+  String get rotulo => reinsp ? 'R$numero' : '$numero';
 
   factory Foto.fromMap(Map<String, Object?> m) => Foto(
         id: m['id'] as int,
@@ -96,7 +114,72 @@ class Foto {
         numero: m['numero'] as int,
         caminho: m['caminho'] as String,
         criadoEm: DateTime.fromMillisecondsSinceEpoch(m['criado_em'] as int),
+        marcacoes: (m['marcacoes'] as String?) ?? '',
       );
+
+  factory Foto.reinspFromMap(Map<String, Object?> m) => Foto(
+        id: m['id'] as int,
+        itemId: m['reinsp_item_id'] as int,
+        numero: m['numero'] as int,
+        caminho: m['caminho'] as String,
+        criadoEm: DateTime.fromMillisecondsSinceEpoch(m['criado_em'] as int),
+        marcacoes: (m['marcacoes'] as String?) ?? '',
+        reinsp: true,
+      );
+}
+
+// ---------------------------------------------------------------------------
+// Reinspeção
+// ---------------------------------------------------------------------------
+
+const situacoesReinsp = ['Corrigida', 'Parcial', 'Pendente', 'Não verificada'];
+
+class Reinspecao {
+  final int id;
+  final int obraId;
+  final String nome;
+  final DateTime criadoEm;
+  Reinspecao({required this.id, required this.obraId, required this.nome, required this.criadoEm});
+
+  factory Reinspecao.fromMap(Map<String, Object?> m) => Reinspecao(
+        id: m['id'] as int,
+        obraId: m['obra_id'] as int,
+        nome: m['nome'] as String,
+        criadoEm: DateTime.fromMillisecondsSinceEpoch(m['criado_em'] as int),
+      );
+}
+
+/// Uma patologia da vistoria original e o que foi visto nela na reinspeção.
+class EntradaReinsp {
+  final String area;
+  final String ambiente;
+  final Item item;
+  /// Registro da reinspeção (null enquanto nada foi feito nesta patologia).
+  int? reinspItemId;
+  String situacao;
+  String observacao;
+  List<Foto> fotosNovas;
+  EntradaReinsp({
+    required this.area,
+    required this.ambiente,
+    required this.item,
+    this.reinspItemId,
+    this.situacao = '',
+    this.observacao = '',
+    this.fotosNovas = const [],
+  });
+
+  bool get verificada => situacao.isNotEmpty;
+}
+
+/// Contagem de uma reinspeção, para a lista.
+class ResumoReinsp {
+  final int total;
+  final Map<String, int> porSituacao;
+  final DateTime? inicio, fim;
+  const ResumoReinsp(this.total, this.porSituacao, this.inicio, this.fim);
+  int get verificadas => porSituacao.values.fold(0, (a, b) => a + b);
+  int qtd(String s) => porSituacao[s] ?? 0;
 }
 
 const criticidades = ['Mínima', 'Média', 'Crítica'];
@@ -265,7 +348,7 @@ class Db {
     }
     _db = await openDatabase(
       p.join(_base.path, 'inspecao.db'),
-      version: 5,
+      version: 6,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, v) async {
         await _criarV1(db);
@@ -273,12 +356,14 @@ class Db {
         await _migrarV3(db);
         await _migrarV4(db);
         await _migrarV5(db);
+        await _migrarV6(db);
       },
       onUpgrade: (db, antiga, nova) async {
         if (antiga < 2) await _migrarV2(db);
         if (antiga < 3) await _migrarV3(db);
         if (antiga < 4) await _migrarV4(db);
         if (antiga < 5) await _migrarV5(db);
+        if (antiga < 6) await _migrarV6(db);
       },
     );
   }
@@ -354,6 +439,36 @@ class Db {
   Future<void> _migrarV5(Database db) async {
     await db.execute('ALTER TABLE itens ADD COLUMN data_programada INTEGER');
     await db.execute("ALTER TABLE itens ADD COLUMN responsavel TEXT NOT NULL DEFAULT ''");
+  }
+
+  /// v6: marcações nas fotos e reinspeção.
+  Future<void> _migrarV6(Database db) async {
+    await db.execute("ALTER TABLE fotos ADD COLUMN marcacoes TEXT NOT NULL DEFAULT ''");
+    const comuns = 'criado_em INTEGER NOT NULL, uuid TEXT, '
+        'atualizado_em INTEGER NOT NULL DEFAULT 0, excluido INTEGER NOT NULL DEFAULT 0';
+    await db.execute('''CREATE TABLE reinspecoes(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        obra_id INTEGER NOT NULL,
+        nome TEXT NOT NULL,
+        $comuns)''');
+    await db.execute('''CREATE TABLE reinsp_itens(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        reinspecao_id INTEGER NOT NULL,
+        item_id INTEGER NOT NULL,
+        situacao TEXT NOT NULL DEFAULT '',
+        observacao TEXT NOT NULL DEFAULT '',
+        $comuns)''');
+    await db.execute('''CREATE TABLE reinsp_fotos(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        reinsp_item_id INTEGER NOT NULL,
+        numero INTEGER NOT NULL,
+        caminho TEXT NOT NULL,
+        marcacoes TEXT NOT NULL DEFAULT '',
+        $comuns)''');
+    for (final t in ['reinspecoes', 'reinsp_itens', 'reinsp_fotos']) {
+      await db.execute('CREATE UNIQUE INDEX idx_${t}_uuid ON $t(uuid)');
+    }
+    await db.execute('CREATE INDEX idx_reinsp_itens_r ON reinsp_itens(reinspecao_id, item_id)');
   }
 
   int get _agora => DateTime.now().millisecondsSinceEpoch;
@@ -595,7 +710,184 @@ class Db {
   }
 
   Future<void> excluirFoto(Foto f) async {
+    if (f.reinsp) {
+      await _db.update('reinsp_fotos', {'excluido': 1, 'atualizado_em': _agora}, where: 'id=?', whereArgs: [f.id]);
+      await _apagarArquivo(f.caminho);
+      _mudou();
+      return;
+    }
     await _excluirEmCascata(fotos: 'id = ?', arg: f.id);
+  }
+
+  /// Grava as marcações desenhadas na foto (a foto original não muda).
+  Future<void> salvarMarcacoes(Foto f, String json) async {
+    f.marcacoes = json;
+    await _db.update(f.reinsp ? 'reinsp_fotos' : 'fotos', {'marcacoes': json, 'atualizado_em': _agora},
+        where: 'id=?', whereArgs: [f.id]);
+    _mudou();
+  }
+
+  // ---- Reinspeção ----
+  Future<List<Reinspecao>> reinspecoes(int obraId) async => (await _db.query('reinspecoes',
+          where: 'obra_id=? AND excluido=0', whereArgs: [obraId], orderBy: 'criado_em ASC'))
+      .map(Reinspecao.fromMap)
+      .toList();
+
+  Future<Reinspecao> reinspecao(int id) async =>
+      Reinspecao.fromMap((await _db.query('reinspecoes', where: 'id=?', whereArgs: [id])).first);
+
+  Future<int> criarReinspecao(int obraId, String nome) async {
+    final id = await _db.insert('reinspecoes', {..._novo(), 'obra_id': obraId, 'nome': nome});
+    _mudou();
+    return id;
+  }
+
+  Future<void> renomearReinspecao(int id, String nome) async {
+    await _db.update('reinspecoes', {'nome': nome, 'atualizado_em': _agora}, where: 'id=?', whereArgs: [id]);
+    _mudou();
+  }
+
+  Future<void> excluirReinspecao(int id) async {
+    final t = _agora;
+    final arquivos = <String>[];
+    await _db.transaction((x) async {
+      const dosItens = 'reinsp_item_id IN (SELECT id FROM reinsp_itens WHERE reinspecao_id = ?)';
+      final fs = await x.rawQuery('SELECT caminho FROM reinsp_fotos WHERE excluido = 0 AND $dosItens', [id]);
+      arquivos.addAll(fs.map((r) => r['caminho'] as String));
+      await x.rawUpdate('UPDATE reinsp_fotos SET excluido = 1, atualizado_em = ? WHERE excluido = 0 AND $dosItens', [t, id]);
+      await x.rawUpdate('UPDATE reinsp_itens SET excluido = 1, atualizado_em = ? WHERE excluido = 0 AND reinspecao_id = ?', [t, id]);
+      await x.rawUpdate('UPDATE reinspecoes SET excluido = 1, atualizado_em = ? WHERE id = ?', [t, id]);
+    });
+    for (final c in arquivos) {
+      await _apagarArquivo(c);
+    }
+    _mudou();
+  }
+
+  /// Patologias "de verdade" (com descrição ou foto) de uma obra, para a reinspeção.
+  static const _itemComConteudo =
+      "(TRIM(i.descricao) <> '' OR EXISTS(SELECT 1 FROM fotos f WHERE f.item_id = i.id AND f.excluido = 0))";
+
+  /// Todas as patologias da obra, na ordem área → ambiente → patologia, com o
+  /// que já foi registrado nesta reinspeção.
+  Future<List<EntradaReinsp>> entradasReinspecao(int reinspId) async {
+    final r = await reinspecao(reinspId);
+    final rows = await _db.rawQuery('''
+      SELECT i.*, ar.nome AS area_nome, am.nome AS amb_nome
+      FROM itens i JOIN ambientes am ON am.id = i.ambiente_id JOIN areas ar ON ar.id = am.area_id
+      WHERE ar.obra_id = ? AND ar.excluido = 0 AND am.excluido = 0 AND i.excluido = 0 AND $_itemComConteudo
+      ORDER BY ar.criado_em, ar.id, am.criado_em, am.id, i.criado_em, i.id''', [r.obraId]);
+    final regs = {
+      for (final x in await _db.query('reinsp_itens', where: 'reinspecao_id=? AND excluido=0', whereArgs: [reinspId]))
+        x['item_id'] as int: x,
+    };
+    final saida = <EntradaReinsp>[];
+    for (final row in rows) {
+      final it = Item.fromMap(row);
+      it.fotos = await fotos(it.id);
+      final reg = regs[it.id];
+      saida.add(EntradaReinsp(
+        area: row['area_nome'] as String,
+        ambiente: row['amb_nome'] as String,
+        item: it,
+        reinspItemId: reg?['id'] as int?,
+        situacao: (reg?['situacao'] as String?) ?? '',
+        observacao: (reg?['observacao'] as String?) ?? '',
+        fotosNovas: reg == null ? const [] : await fotosReinsp(reg['id'] as int),
+      ));
+    }
+    return saida;
+  }
+
+  /// Contagem por situação e período das fotos de cada reinspeção da obra.
+  Future<Map<int, ResumoReinsp>> resumoReinspecoes(int obraId) async {
+    final total = Sqflite.firstIntValue(await _db.rawQuery('''
+      SELECT COUNT(*) FROM itens i JOIN ambientes am ON am.id = i.ambiente_id JOIN areas ar ON ar.id = am.area_id
+      WHERE ar.obra_id = ? AND ar.excluido = 0 AND am.excluido = 0 AND i.excluido = 0 AND $_itemComConteudo''',
+            [obraId])) ??
+        0;
+    const vivo = '''x.excluido = 0 AND i.excluido = 0 AND am.excluido = 0 AND ar.excluido = 0''';
+    const juntar = '''FROM reinsp_itens x JOIN itens i ON i.id = x.item_id
+      JOIN ambientes am ON am.id = i.ambiente_id JOIN areas ar ON ar.id = am.area_id''';
+    final saida = <int, ResumoReinsp>{};
+    for (final r in await reinspecoes(obraId)) {
+      final cont = await _db.rawQuery('''SELECT x.situacao, COUNT(*) AS n $juntar
+          WHERE x.reinspecao_id = ? AND $vivo AND x.situacao <> '' GROUP BY x.situacao''', [r.id]);
+      final per = (await _db.rawQuery('''SELECT MIN(f.criado_em) AS a, MAX(f.criado_em) AS b
+          FROM reinsp_fotos f JOIN reinsp_itens x ON x.id = f.reinsp_item_id
+          WHERE x.reinspecao_id = ? AND f.excluido = 0 AND x.excluido = 0''', [r.id])).first;
+      DateTime? d(Object? v) => v == null ? null : DateTime.fromMillisecondsSinceEpoch(v as int);
+      saida[r.id] = ResumoReinsp(
+        total,
+        {for (final c in cont) c['situacao'] as String: c['n'] as int},
+        d(per['a']),
+        d(per['b']),
+      );
+    }
+    return saida;
+  }
+
+  /// Cria (se ainda não existe) o registro desta patologia na reinspeção.
+  /// O uuid é fixo (reinspeção + patologia): celular e notebook chegam ao mesmo registro.
+  Future<int> garantirReinspItem(int reinspId, int itemId) async {
+    final ex = await _db.query('reinsp_itens',
+        columns: ['id', 'excluido'], where: 'reinspecao_id=? AND item_id=?', whereArgs: [reinspId, itemId]);
+    if (ex.isNotEmpty) {
+      if (ex.first['excluido'] == 1) {
+        await _db.update('reinsp_itens', {'excluido': 0, 'atualizado_em': _agora},
+            where: 'id=?', whereArgs: [ex.first['id']]);
+      }
+      return ex.first['id'] as int;
+    }
+    final ru = (await _db.query('reinspecoes', columns: ['uuid'], where: 'id=?', whereArgs: [reinspId])).first['uuid'];
+    final iu = (await _db.query('itens', columns: ['uuid'], where: 'id=?', whereArgs: [itemId])).first['uuid'];
+    return _db.insert('reinsp_itens', {
+      ..._novo(),
+      'uuid': '${ru}_$iu',
+      'reinspecao_id': reinspId,
+      'item_id': itemId,
+    });
+  }
+
+  Future<void> salvarReinspItem(int id, {required String situacao, required String observacao}) async {
+    await _db.update('reinsp_itens', {'situacao': situacao, 'observacao': observacao, 'atualizado_em': _agora},
+        where: 'id=?', whereArgs: [id]);
+    _mudou();
+  }
+
+  Future<List<Foto>> fotosReinsp(int reinspItemId) async => (await _db.query('reinsp_fotos',
+          where: 'reinsp_item_id=? AND excluido=0', whereArgs: [reinspItemId], orderBy: 'numero ASC'))
+      .map(Foto.reinspFromMap)
+      .toList();
+
+  /// Foto nova da reinspeção: numerada dentro da reinspeção (R1, R2...).
+  Future<Foto> adicionarFotoReinsp(int reinspItemId, File origem) async {
+    final r = (await _db.rawQuery('''
+      SELECT r.id AS reinsp, r.obra_id AS obra FROM reinsp_itens x JOIN reinspecoes r ON r.id = x.reinspecao_id
+      WHERE x.id = ?''', [reinspItemId])).first;
+    final numero = (Sqflite.firstIntValue(await _db.rawQuery('''
+          SELECT MAX(f.numero) FROM reinsp_fotos f JOIN reinsp_itens x ON x.id = f.reinsp_item_id
+          WHERE x.reinspecao_id = ?''', [r['reinsp']])) ?? 0) + 1;
+    final pasta = Directory(p.join(pastaObra(r['obra'] as int).path, 'reinsp_${r['reinsp']}'));
+    await pasta.create(recursive: true);
+    final destino = p.join(pasta.path, 'R_${numero.toString().padLeft(4, '0')}_${_agora}.jpg');
+    await origem.copy(destino);
+    final batida = await dataDaFoto(destino) ?? DateTime.now();
+    if (!Platform.isWindows) {
+      try {
+        await origem.delete();
+      } catch (_) {}
+    }
+    final id = await _db.insert('reinsp_fotos', {
+      ..._novo(),
+      'reinsp_item_id': reinspItemId,
+      'numero': numero,
+      'caminho': destino,
+      'criado_em': batida.millisecondsSinceEpoch,
+    });
+    await _db.update('reinsp_itens', {'atualizado_em': _agora}, where: 'id=?', whereArgs: [reinspItemId]);
+    _mudou();
+    return Foto(id: id, itemId: reinspItemId, numero: numero, caminho: destino, criadoEm: batida, reinsp: true);
   }
 
   // ---- Exclusão marcada (propaga para o outro aparelho) ----
@@ -691,8 +983,16 @@ class Db {
             AND i.data_programada IS NULL AND TRIM(i.responsavel) = ''
             AND NOT EXISTS(SELECT 1 FROM fotos f WHERE f.item_id = i.id AND f.excluido = 0))
           ORDER BY i.uuid'''),
-      'fotos': await q('''SELECT f.uuid, p.uuid AS pai, f.numero, f.criado_em, f.atualizado_em, f.excluido
+      'fotos': await q('''SELECT f.uuid, p.uuid AS pai, f.numero, f.marcacoes, f.criado_em, f.atualizado_em, f.excluido
           FROM fotos f JOIN itens p ON p.id = f.item_id ORDER BY f.uuid'''),
+      'reinspecoes': await q('''SELECT r.uuid, o.uuid AS pai, r.nome, r.criado_em, r.atualizado_em, r.excluido
+          FROM reinspecoes r JOIN obras o ON o.id = r.obra_id ORDER BY r.uuid'''),
+      'reinsp_itens': await q('''SELECT x.uuid, r.uuid AS pai, i.uuid AS item, x.situacao, x.observacao,
+            x.criado_em, x.atualizado_em, x.excluido
+          FROM reinsp_itens x JOIN reinspecoes r ON r.id = x.reinspecao_id JOIN itens i ON i.id = x.item_id
+          ORDER BY x.uuid'''),
+      'reinsp_fotos': await q('''SELECT f.uuid, p.uuid AS pai, f.numero, f.marcacoes, f.criado_em, f.atualizado_em, f.excluido
+          FROM reinsp_fotos f JOIN reinsp_itens p ON p.id = f.reinsp_item_id ORDER BY f.uuid'''),
     };
   }
 
@@ -709,10 +1009,11 @@ class Db {
       }
 
       Future<void> mesclar(String tabela, String? tabelaPai, String? colunaPai, List<String> campos,
-          {Future<Map<String, Object?>> Function(Map<String, dynamic> r, int paiId)? extrasNovo}) async {
+          {Future<Map<String, Object?>?> Function(Map<String, dynamic> r, int paiId)? extrasNovo}) async {
         for (final r in (remoto[tabela] as List? ?? const []).cast<Map<String, dynamic>>()) {
           final uuid = r['uuid'] as String;
-          final local = await x.query(tabela, columns: ['id', 'atualizado_em', 'excluido', if (tabela == 'fotos') 'caminho'],
+          final temArquivo = tabela == 'fotos' || tabela == 'reinsp_fotos';
+          final local = await x.query(tabela, columns: ['id', 'atualizado_em', 'excluido', if (temArquivo) 'caminho'],
               where: 'uuid=?', whereArgs: [uuid]);
           int? paiId;
           if (tabelaPai != null) {
@@ -728,11 +1029,12 @@ class Db {
           };
           if (local.isEmpty) {
             final extras = extrasNovo == null ? const <String, Object?>{} : await extrasNovo(r, paiId!);
+            if (extras == null) continue; // referência desconhecida: ignora
             await x.insert(tabela, {...dados, ...extras, 'uuid': uuid, 'criado_em': r['criado_em']});
             mudou++;
           } else if ((r['atualizado_em'] as int) > (local.first['atualizado_em'] as int)) {
             await x.update(tabela, dados, where: 'id=?', whereArgs: [local.first['id']]);
-            if (tabela == 'fotos' && r['excluido'] == 1 && local.first['excluido'] == 0) {
+            if (temArquivo && r['excluido'] == 1 && local.first['excluido'] == 0) {
               apagar.add(local.first['caminho'] as String);
             }
             mudou++;
@@ -745,11 +1047,19 @@ class Db {
       await mesclar('ambientes', 'areas', 'area_id', ['nome', 'sem_patologias']);
       await mesclar('itens', 'ambientes', 'ambiente_id',
           ['descricao', 'piso', 'parede', 'teto', 'recomendacao', 'criticidade', 'prazo', 'observacao', 'data_programada', 'responsavel']);
-      await mesclar('fotos', 'itens', 'item_id', ['numero'], extrasNovo: (r, itemId) async {
+      await mesclar('fotos', 'itens', 'item_id', ['numero', 'marcacoes'], extrasNovo: (r, itemId) async {
         final o = await x.rawQuery('''SELECT ar.obra_id FROM itens i JOIN ambientes am ON am.id = i.ambiente_id
             JOIN areas ar ON ar.id = am.area_id WHERE i.id = ?''', [itemId]);
         return {'obra_id': o.first['obra_id'], 'caminho': caminhoSync(r['uuid'] as String)};
       });
+      await mesclar('reinspecoes', 'obras', 'obra_id', ['nome']);
+      await mesclar('reinsp_itens', 'reinspecoes', 'reinspecao_id', ['situacao', 'observacao'],
+          extrasNovo: (r, _) async {
+        final item = await idPorUuid('itens', r['item'] as String?);
+        return item == null ? null : {'item_id': item};
+      });
+      await mesclar('reinsp_fotos', 'reinsp_itens', 'reinsp_item_id', ['numero', 'marcacoes'],
+          extrasNovo: (r, _) async => {'caminho': caminhoSync(r['uuid'] as String)});
     });
     for (final c in apagar) {
       await _apagarArquivo(c);
@@ -776,7 +1086,10 @@ class Db {
 
   /// Fotos para enviar/baixar: uuid, caminho local e se foi excluída.
   Future<List<({String uuid, String caminho, bool excluido})>> fotosParaSync() async {
-    final r = await _db.query('fotos', columns: ['uuid', 'caminho', 'excluido']);
+    final r = [
+      ...await _db.query('fotos', columns: ['uuid', 'caminho', 'excluido']),
+      ...await _db.query('reinsp_fotos', columns: ['uuid', 'caminho', 'excluido']),
+    ];
     return [
       for (final x in r)
         (uuid: x['uuid'] as String, caminho: x['caminho'] as String, excluido: x['excluido'] == 1),
