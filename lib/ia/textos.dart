@@ -1,11 +1,12 @@
 import 'dart:convert';
 
 import '../db.dart';
+import 'estilo.dart';
 import 'gemini.dart';
 
 const _papel = 'Você é um engenheiro civil brasileiro experiente em inspeção predial (ABNT NBR 16747 e '
-    'normas do IBAPE), ajudando o Eng. Fernando Bacelar. Escreva em português do Brasil, linguagem '
-    'técnica, objetiva e sem floreios.';
+    'normas do IBAPE), ajudando o Eng. Fernando Bacelar. Escreva em português do Brasil.\n\n'
+    '$estiloIA';
 
 String _limpar(String s) {
   var t = s.trim();
@@ -28,8 +29,9 @@ Future<String> passarALimpo(String texto, {required String campo, String local =
           'O texto abaixo foi ditado em campo e transcrito pelo reconhecimento de voz do celular; pode ter '
           'palavras trocadas, falta de pontuação e linguagem informal. Reescreva como $oQue para o '
           'relatório de inspeção predial.\n'
-          'Regras: corrija erros de transcrição pelo contexto; mantenha TODAS as informações; NÃO acrescente '
-          'fatos, medidas, causas ou locais que não estejam no texto; 1 a 3 frases; responda apenas com o '
+          'Regras: corrija erros de transcrição pelo contexto; mantenha todos os fatos, '
+          'locais e medidas, cortando só repetições e enchimento; NÃO acrescente '
+          'fatos, medidas, causas ou locais que não estejam no texto; no máximo 2 frases curtas, salvo se for preciso mais para não perder um fato; responda apenas com o '
           'texto final, sem aspas e sem comentários.\n'
           '${local.isEmpty ? '' : 'Local: $local.\n'}'
           'Texto ditado: """$texto"""'
@@ -79,7 +81,7 @@ Future<List<AvisoIA>> revisarCoerencia(List<ItemRevisao> itens) async {
           'Critérios: Crítica = risco à segurança/saúde, ao meio ambiente, perda severa de desempenho ou '
           'dano estrutural; Média = perda parcial de desempenho, deterioração progressiva sem risco '
           'imediato; Mínima = impacto pequeno, estético ou de manutenção rotineira.\n'
-          'Para cada problema, um aviso curto (até 2 frases) dizendo o que ajustar. Use o número do item '
+          'Para cada problema, um aviso de 1 frase curta dizendo o que ajustar. Use o número do item '
           '(#). Se estiver tudo coerente, devolva a lista vazia.\n\n'
           'Patologias:\n$lista'
     }
@@ -141,7 +143,7 @@ Future<String> escreverParecer(int areaId) async {
     {
       'text': '$_papel\n\n'
           'Escreva a CONCLUSÃO (parecer técnico) da área vistoriada "${area.nome}" da obra "${obra.nome}", '
-          'para o relatório de inspeção predial. Um ou dois parágrafos curtos (4 a 7 frases no total): '
+          'para o relatório de inspeção predial. Um parágrafo de 3 a 4 frases curtas: '
           'situação geral, quantidade de patologias e como se distribuem por criticidade, os pontos que '
           'exigem prioridade (Críticas e prazos Imediato/1 mês) e a recomendação geral de manutenção.\n'
           'Regras: use só as informações abaixo, sem inventar; não liste item por item; não cite normas '

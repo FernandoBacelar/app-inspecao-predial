@@ -4,7 +4,7 @@ name: Gerar v2 (IA) - APK e app Windows
 
 on:
   push:
-    branches: [v2-ia, claude/project-thread-qk6ch7]
+    branches: [v2-ia, claude/project-thread-qk6ch7, claude/project-thread-y0remg]
   workflow_dispatch:
 
 permissions:

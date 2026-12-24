@@ -15,3 +15,4 @@ Segundo app, separado da v1 (Inspeção Predial 1.0.x, que continua na branch `m
 - Etapa 7: Sincronia › "Importar cópia da v1": lê (só leitura) a pasta "Inspeção Predial" da v1 no Drive, junta pelos uuids, copia as fotos e sincroniza na pasta da v2.
 - Navegação Anterior/Próxima na patologia (também na v1): troca de item dentro da mesma tela; no último, "Nova patologia".
 - IA em lote: no ambiente, "IA em várias fotos" (lib/screens/ia_lote.dart) escolhe até 3 fotos por patologia e enfileira; a fila espera 6 s entre pedidos (limite por minuto do plano gratuito). "Sugestões da IA" (lib/screens/ia_conferencia.dart) mostra todas as sugestões, com Usar tudo por item e "Usar todas" (só o que está vazio ou substituir tudo).
+- Estilo dos textos da IA: técnico e curto, definido num lugar só (lib/ia/estilo.dart) e usado em todos os pedidos. Os exemplos da biblioteca servem de vocabulário, não de tamanho.

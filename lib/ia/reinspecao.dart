@@ -3,6 +3,7 @@ import 'dart:io';
 
 import '../db.dart';
 import '../marcacao.dart';
+import 'estilo.dart';
 import 'gemini.dart';
 
 /// Sugestão da IA para uma patologia na reinspeção (o engenheiro confirma).
@@ -23,14 +24,15 @@ Compare as fotos ANTES (vistoria original) com as fotos DEPOIS (reinspeção) e 
 - "Pendente": nada foi feito ou a patologia continua igual (ou piorou).
 
 Regras:
-- Português do Brasil, linguagem técnica e objetiva.
-- "justificativa": 1 ou 2 frases com o que se vê nas fotos DEPOIS em relação ao ANTES
+- Português do Brasil, no estilo indicado abaixo.
+- "justificativa": 1 frase curta com o que se vê nas fotos DEPOIS em relação ao ANTES
   (vai como observação da reinspeção). Não invente o que não aparece nas fotos.
 - Se as fotos não permitirem concluir (ângulo diferente, pouca nitidez), escolha a opção mais
   provável e diga na justificativa que é preciso conferir no local.
 - Setas, círculos e textos coloridos sobre as fotos foram desenhados pelo engenheiro para
   apontar o ponto da patologia.
-''';
+
+$estiloIA''';
 
 /// Pede ao Gemini para comparar as fotos de antes e depois de uma patologia.
 Future<SugestaoReinsp> compararReinspecao(EntradaReinsp e) async {

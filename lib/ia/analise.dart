@@ -4,6 +4,7 @@ import 'dart:io';
 import '../db.dart';
 import '../marcacao.dart';
 import 'biblioteca.dart';
+import 'estilo.dart';
 import 'gemini.dart';
 
 /// O que a IA sugere para uma patologia. Nada disso entra no item sozinho:
@@ -59,13 +60,14 @@ normas do IBAPE), ajudando o Eng. Fernando Bacelar a preencher o registro de UMA
 de uma vistoria. Analise as fotos (e o ditado, se houver) e sugira os campos do registro.
 
 Regras:
-- Escreva em português do Brasil, linguagem técnica, objetiva, sem floreios.
-- "descricao": descrição técnica da manifestação patológica (o que é, onde está, extensão
-  aparente e provável causa quando evidente). 1 a 3 frases. Se houver ditado, ele é a fonte
+- Escreva em português do Brasil, no estilo indicado abaixo.
+- "descricao": o que é a patologia, onde está e a causa provável, quando evidente.
+  No máximo 2 frases e cerca de 25 palavras. Se houver ditado, ele é a fonte
   principal: corrija erros do reconhecimento de voz e passe para linguagem técnica, SEM
   inventar fatos que não estejam no ditado nem visíveis nas fotos.
 - "piso", "parede", "teto": marque true onde a patologia está (pode ser mais de um).
-- "recomendacao": serviço de correção recomendado, começando com "Recomenda-se". 1 a 3 frases.
+- "recomendacao": serviço de correção recomendado, começando com "Recomenda-se".
+  1 frase, cerca de 25 palavras, só com as etapas principais do serviço.
 - "criticidade":
   * "Crítica": risco à segurança ou à saúde dos usuários, risco ao meio ambiente, perda
     severa de desempenho ou de funcionalidade, ou dano estrutural.
@@ -73,13 +75,14 @@ Regras:
     progredir, sem risco imediato.
   * "Mínima": impacto pequeno, essencialmente estético ou de manutenção rotineira.
 - "prazo": um destes: Imediato, 1 mês, 3 meses, 6 meses, 12 meses. Coerente com a criticidade.
-- "observacao": só se precisar avisar algo (foto pouco nítida, dúvida, conferir no local);
-  senão, deixe vazio.
+- "observacao": só se precisar avisar algo (foto pouco nítida, dúvida, conferir no local),
+  em 1 frase curta; senão, deixe vazio.
 - Setas, círculos, retângulos, traços e textos coloridos desenhados sobre as fotos foram
   feitos pelo engenheiro para apontar a patologia: concentre a análise nesses pontos.
 - Se as fotos não mostrarem patologia clara, diga isso na observação e faça a melhor
   sugestão possível com o que houver.
-''';
+
+$estiloIA''';
 
 Map<String, Object?> _formato() => {
       'type': 'OBJECT',
@@ -135,8 +138,8 @@ Future<SugestaoIA> analisarItem(int itemId, {List<int>? fotos}) async {
   if (exemplos.isNotEmpty) {
     texto
       ..writeln()
-      ..writeln('Exemplos de registros já feitos pelo engenheiro (imite o estilo e o nível de detalhe, '
-          'não o conteúdo):');
+      ..writeln('Exemplos de registros já feitos pelo engenheiro (imite o vocabulário, não o conteúdo '
+          'nem o tamanho; se forem longos, escreva mais curto que eles):');
     for (final e in exemplos) {
       texto.writeln('- Descrição: ${e['descricao']} | Recomendação: ${e['recomendacao']} | '
           'Criticidade: ${e['criticidade']} | Prazo: ${e['prazo']}');
